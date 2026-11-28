@@ -8,13 +8,52 @@ officiels et le suivi de tes prélèvements à la source.
 
 ```bash
 ./update.sh          # 1er lancement : crée .env et s'arrête
-nano .env            # choisis PORT, APP_PASSWORD, DATA_DIR…
+nano .env            # choisis PORT, PUBLIC_URL, SMTP_*, DATA_DIR…
 ./update.sh          # construit et démarre
 ```
 
 L'application est ensuite sur `http://<ton-serveur>:<PORT>`.
 Avant de démarrer, le script vérifie que le port est libre et indique quel
 conteneur l'occupe s'il est déjà pris.
+
+Au premier démarrage, `update.sh` affiche un **code d'installation** (il est
+aussi dans `docker compose logs impots`). Ouvre l'application, saisis ce code
+et crée ton compte : ce sera le compte administrateur. Si tu utilisais déjà
+la version sans comptes, tes données lui sont rattachées automatiquement.
+
+## Comptes et famille
+
+- **Un compte par personne.** Chaque compte a sa propre situation, ses
+  scénarios, ses prélèvements et ses ajustements de paramètres. Toutes les
+  requêtes sont filtrées sur le compte connecté : personne ne peut lire ni
+  modifier les données d'un autre, administrateur compris (dans l'application).
+  Seuls les paramètres fiscaux officiels, publics, sont communs.
+- **Invitations** (onglet Administration) : tu saisis le prénom et l'e-mail,
+  la personne reçoit un lien valable 7 jours pour choisir son mot de passe.
+  Sans serveur d'e-mail, le lien s'affiche et tu le transmets toi-même.
+- **Mot de passe oublié** : lien par e-mail valable 2 heures. Il faut que
+  `SMTP_*` et `PUBLIC_URL` soient renseignés. Sinon, l'administrateur génère
+  le lien depuis l'onglet Administration.
+- **Administration** : désactiver un compte (déconnexion immédiate), le
+  réactiver, donner ou retirer le rôle admin, ou le supprimer avec toutes
+  ses données.
+- **Sécurité** : mots de passe d'au moins 10 caractères hachés avec scrypt,
+  cookie de session `HttpOnly`/`SameSite`, blocage après 8 essais ratés en
+  15 minutes, liens à usage unique, toutes les sessions fermées après un
+  changement de mot de passe, protection CSRF.
+
+> Sur un serveur, l'administrateur a toujours accès au fichier `impots.db`.
+> L'isolation protège les membres les uns des autres dans l'application, pas
+> de la personne qui gère la machine.
+
+### Envoi des e-mails
+
+Renseigne dans `.env` le serveur SMTP de ta messagerie, par exemple pour Gmail :
+`SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURITY=starttls`,
+`SMTP_USER=ton.adresse@gmail.com`, et pour `SMTP_PASSWORD` un « mot de passe
+d'application » Google (pas ton mot de passe habituel). Mets aussi dans
+`PUBLIC_URL` l'adresse à laquelle ta famille ouvre l'application, par exemple
+`https://impots.mondomaine.fr`, sans quoi les liens des e-mails ne mènent nulle part.
 
 ### Configuration (`.env`)
 
@@ -25,12 +64,16 @@ conteneur l'occupe s'il est déjà pris.
 | `CONTAINER_NAME` / `COMPOSE_PROJECT_NAME` / `IMAGE_NAME` | `impots` / `impots` / `impots-simulateur` | Noms Docker, à changer en cas de collision |
 | `DATA_DIR` | `./data` | Dossier de la base et des sauvegardes (chemin absolu possible) |
 | `PUID` / `PGID` | `1000` | Propriétaire des fichiers (`id -u` / `id -g`, ex. sur un NAS) |
-| `APP_USER` / `APP_PASSWORD` | `admin` / vide | Mot de passe HTTP Basic (aucun si vide) |
+| `PUBLIC_URL` | vide | Adresse publique utilisée dans les liens des e-mails |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | vide, `587`, `starttls`… | Envoi des invitations et des réinitialisations |
+| `SESSION_DAYS` | `30` | Durée d'une session |
+| `COOKIE_SECURE` | `auto` | Cookie réservé au https (`auto` = selon la connexion) |
+| `TRUSTED_PROXY_IPS` | `127.0.0.1` | IP du reverse proxy dont on accepte les en-têtes `X-Forwarded-*` |
 | `AUTO_UPDATE` / `UPDATE_INTERVAL_HOURS` | `1` / `24` | Mise à jour automatique des paramètres officiels |
 | `TZ` | `Europe/Paris` | Fuseau horaire |
 | `KEEP_BACKUPS` | `10` | Sauvegardes conservées par `update.sh` |
 
-Le fichier `.env` n'est pas versionné, car il peut contenir ton mot de passe.
+Le fichier `.env` n'est pas versionné, car il contient tes identifiants SMTP.
 
 ### Derrière un reverse proxy (Traefik, Nginx Proxy Manager, Caddy…)
 
@@ -40,7 +83,10 @@ cp compose.override.example.yaml compose.override.yaml   # puis adapte le nom du
 ```
 
 Avec cet override, aucun port n'est publié sur la machine : le proxy cible
-`http://<CONTAINER_NAME>:8000`.
+`http://<CONTAINER_NAME>:8000`. Mets alors `TRUSTED_PROXY_IPS=*` (le conteneur
+n'est joignable que par le proxy) et `PUBLIC_URL=https://…`. Pour un accès
+depuis l'extérieur, passe par le https du proxy : les mots de passe ne
+doivent pas circuler en clair.
 
 ## Mettre à jour
 
@@ -107,8 +153,9 @@ requêtes GET vers les deux sources publiques ci-dessus.
 
 ## Sauvegarde
 
-Paramètres → « Exporter mes données » produit un fichier JSON. Tu peux aussi
-copier simplement `<DATA_DIR>/impots.db`.
+Chaque personne peut exporter ses propres données (Mon compte → « Exporter
+mes données »). `update.sh` sauvegarde la base complète, tous comptes
+compris, dans `<DATA_DIR>/backups/`.
 
 ## Tests
 
@@ -118,7 +165,10 @@ pip install -r requirements.txt pytest && python -m pytest tests
 
 Ils couvrent le cas-type officiel (couple, 2 enfants, 45 000 € → 147 €),
 la lecture des vrais fichiers OpenFisca, l'analyse de la grille BOFiP,
-des fiches de paie et du CSV, et la synthèse PAS.
+des fiches de paie et du CSV, la synthèse PAS, ainsi que les comptes :
+installation, invitation et réinitialisation par e-mail (faux serveur SMTP),
+isolation des données entre comptes, droits d'administration, blocage des
+tentatives et reprise des données de la version sans comptes.
 
 ## Limites
 

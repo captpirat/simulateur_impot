@@ -1,0 +1,265 @@
+"""Comptes multiples : installation, invitations, e-mails, isolation des données."""
+import email
+import email.policy
+import json
+import os
+import re
+import socket
+import sqlite3
+import tempfile
+import threading
+
+import pytest
+from fastapi.testclient import TestClient
+
+H = {"X-Requested-With": "fetch"}
+PW = "motdepasse-solide"
+
+
+# ---------------------------------------------------------------- faux SMTP
+class FakeSMTP(threading.Thread):
+    """Serveur SMTP minimal (sans TLS) qui garde les messages reçus."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(5)
+        self.port = self.sock.getsockname()[1]
+        self.messages = []
+
+    def run(self):
+        while True:
+            try:
+                c, _ = self.sock.accept()
+            except OSError:
+                return
+            f = c.makefile("rwb")
+            f.write(b"220 fake\r\n"); f.flush()
+            data, in_data = [], False
+            for raw in f:
+                line = raw.decode("utf-8", "replace")
+                if in_data:
+                    if line in (".\r\n", ".\n"):
+                        self.messages.append("".join(data)); data, in_data = [], False
+                        f.write(b"250 ok\r\n"); f.flush()
+                    else:
+                        data.append(line)
+                    continue
+                cmd = line[:4].upper()
+                if cmd == "EHLO":
+                    f.write(b"250-fake\r\n250 8BITMIME\r\n")
+                elif cmd == "DATA":
+                    in_data = True; f.write(b"354 go\r\n")
+                elif cmd == "QUIT":
+                    f.write(b"221 bye\r\n"); f.flush(); break
+                else:
+                    f.write(b"250 ok\r\n")
+                f.flush()
+            c.close()
+
+
+@pytest.fixture()
+def env(monkeypatch):
+    smtp = FakeSMTP(); smtp.start()
+    tmp = tempfile.mkdtemp()
+    monkeypatch.setenv("DB_PATH", os.path.join(tmp, "a.db"))
+    monkeypatch.setenv("AUTO_UPDATE", "0")
+    monkeypatch.setenv("SMTP_HOST", "127.0.0.1")
+    monkeypatch.setenv("SMTP_PORT", str(smtp.port))
+    monkeypatch.setenv("SMTP_SECURITY", "none")
+    monkeypatch.setenv("SMTP_FROM", "impots@famille.test")
+    monkeypatch.setenv("PUBLIC_URL", "https://impots.famille.test")
+    from app import auth, db
+    monkeypatch.setattr(db, "DB_PATH", os.path.join(tmp, "a.db"))
+    auth._setup_code = None
+    auth._fail.clear()
+    return smtp, tmp
+
+
+def client():
+    from app.main import app
+    return TestClient(app)
+
+
+def setup_admin(c):
+    from app import auth
+    code = auth.setup_code()
+    r = c.post("/api/auth/setup", headers=H, json={"code": code, "email": "papa@famille.test",
+                                                    "name": "Papa", "password": PW})
+    assert r.status_code == 200, r.text
+    return r.json()["user"]
+
+
+def decoded(msg: str) -> str:
+    """Corps texte de l'e-mail, décodé comme le ferait un client mail."""
+    m = email.message_from_string(msg, policy=email.policy.default)
+    return m["Subject"] + "\n" + m.get_body(preferencelist=("plain",)).get_content()
+
+
+def link_from(msg: str) -> str:
+    return re.search(r"https://impots\.famille\.test/\?(?:invite|reset)=[\w-]+", decoded(msg)).group(0)
+
+
+def token_of(link: str) -> str:
+    return link.split("=", 1)[1]
+
+
+def invite(c, email, name, smtp):
+    r = c.post("/api/admin/invite", headers=H, json={"email": email, "name": name})
+    assert r.status_code == 200 and r.json()["sent"], r.text
+    return link_from(smtp.messages[-1])
+
+
+def accept(link, password=PW, name=None):
+    c = client()
+    r = c.post("/api/auth/accept", headers=H, json={"token": token_of(link), "password": password, "name": name})
+    return c, r
+
+
+# ---------------------------------------------------------------- tests
+def test_setup_requires_code_and_only_once(env):
+    with client() as c:
+        st = c.get("/api/auth/status").json()
+        assert st["needs_setup"] and not st["authenticated"]
+        r = c.post("/api/auth/setup", headers=H, json={"code": "0000-0000", "email": "x@y.fr", "password": PW})
+        assert r.status_code == 403
+        u = setup_admin(c)
+        assert u["is_admin"] and c.get("/api/auth/status").json()["authenticated"]
+        r = c.post("/api/auth/setup", headers=H, json={"code": "x", "email": "z@y.fr", "password": PW})
+        assert r.status_code == 409
+
+
+def test_api_requires_login_and_csrf_header(env):
+    with client() as c:
+        assert c.get("/api/profile/2026").status_code == 401
+        setup_admin(c)
+        assert c.get("/api/profile/2026").status_code == 200
+        assert c.put("/api/profile/2026", json={"salaire1": 1}).status_code == 403  # sans en-tête
+        assert c.put("/api/profile/2026", headers=H, json={"salaire1": 1}).status_code == 200
+
+
+def test_invitation_email_and_isolation(env):
+    smtp, _ = env
+    with client() as papa:
+        setup_admin(papa)
+        link = invite(papa, "lea@famille.test", "Léa", smtp)
+        assert "choisir ton mot de passe" in decoded(smtp.messages[-1])
+        assert "To: lea@famille.test" in smtp.messages[-1]
+
+        papa.put("/api/profile/2026", headers=H, json={"salaire1": 55555})
+        papa.post("/api/pas/2026/lines", headers=H, json={"month": 1, "amount": 321.0, "base": 4000})
+        papa.post("/api/scenarios", headers=H, json=[{"name": "Secret papa", "data": {"salaire1": 1}}])
+        papa.put("/api/params/2026/ps_foncier", headers=H, json={"value": 0.5})
+        papa_line = papa.get("/api/pas/2026").json()["lines"][0]["id"]
+
+        lea, r = accept(link, name="Léa")
+        assert r.status_code == 200 and not r.json()["user"]["is_admin"]
+        # le lien ne sert qu'une fois
+        assert accept(link)[1].status_code == 404
+
+        # Léa ne voit rien de Papa
+        assert lea.get("/api/profile/2026").json()["salaire1"] == 0
+        assert lea.get("/api/pas/2026").json()["lines"] == []
+        assert lea.get("/api/scenarios").json() == []
+        ps = {i["key"]: i for i in lea.get("/api/params/2026").json()["items"]}["ps_foncier"]
+        assert ps["value"] == 0.172 and ps["source"] != "ajustement manuel"
+        exp = lea.get("/api/export").json()
+        assert "55555" not in json.dumps(exp) and exp["compte"]["email"] == "lea@famille.test"
+        # et ne peut pas toucher aux données de Papa
+        assert lea.delete(f"/api/pas/lines/{papa_line}", headers=H).status_code == 404
+        assert len(papa.get("/api/pas/2026").json()["lines"]) == 1
+        # ni à l'administration
+        assert lea.get("/api/admin/users").status_code == 403
+        assert lea.post("/api/admin/invite", headers=H, json={"email": "x@y.fr"}).status_code == 403
+        assert lea.post("/api/update", headers=H).status_code == 403
+
+        # ses propres données restent privées aussi
+        lea.put("/api/profile/2026", headers=H, json={"salaire1": 31000})
+        assert papa.get("/api/profile/2026").json()["salaire1"] == 55555
+
+
+def test_forgot_password_flow(env):
+    smtp, _ = env
+    with client() as papa:
+        setup_admin(papa)
+        n = len(smtp.messages)
+        r1 = papa.post("/api/auth/forgot", headers=H, json={"email": "inconnu@famille.test"})
+        assert len(smtp.messages) == n  # pas d'e-mail pour une adresse inconnue…
+        r2 = papa.post("/api/auth/forgot", headers=H, json={"email": "papa@famille.test"})
+        assert r1.json() == r2.json()   # …mais même réponse (pas d'énumération)
+        msg = smtp.messages[-1]
+        assert "Réinitialisation" in decoded(msg)
+        c2, r = accept(link_from(msg), password="nouveau-mot-de-passe")
+        assert r.status_code == 200
+        # l'ancienne session est fermée, l'ancien mot de passe ne marche plus
+        assert papa.get("/api/me").status_code == 401
+        bad = client().post("/api/auth/login", headers=H, json={"email": "papa@famille.test", "password": PW})
+        assert bad.status_code == 401
+        ok = client().post("/api/auth/login", headers=H,
+                           json={"email": "papa@famille.test", "password": "nouveau-mot-de-passe"})
+        assert ok.status_code == 200
+
+
+def test_without_smtp_admin_gets_link(env, monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "")
+    with client() as papa:
+        setup_admin(papa)
+        r = papa.post("/api/admin/invite", headers=H, json={"email": "tom@famille.test"}).json()
+        assert not r["sent"] and "invite=" in r["link"]
+        assert papa.get("/api/auth/status").json()["forgot_enabled"] is False
+        assert papa.post("/api/auth/forgot", headers=H, json={"email": "papa@famille.test"}).status_code == 400
+
+
+def test_deactivate_and_delete_user(env):
+    smtp, tmp = env
+    with client() as papa:
+        setup_admin(papa)
+        lea, _ = accept(invite(papa, "lea@famille.test", "Léa", smtp))
+        lea.post("/api/pas/2026/lines", headers=H, json={"month": 2, "amount": 50})
+        uid = lea.get("/api/me").json()["id"]
+        papa.patch(f"/api/admin/users/{uid}", headers=H, json={"active": False})
+        assert lea.get("/api/me").status_code == 401
+        assert client().post("/api/auth/login", headers=H,
+                             json={"email": "lea@famille.test", "password": PW}).status_code == 401
+        assert papa.delete(f"/api/admin/users/{uid}", headers=H).status_code == 200
+        con = sqlite3.connect(os.path.join(tmp, "a.db"))
+        assert con.execute("SELECT COUNT(*) FROM pas_lines WHERE user_id=?", (uid,)).fetchone()[0] == 0
+        # l'admin ne peut ni se supprimer ni se retirer ses droits
+        me = papa.get("/api/me").json()["id"]
+        assert papa.delete(f"/api/admin/users/{me}", headers=H).status_code == 400
+        assert papa.patch(f"/api/admin/users/{me}", headers=H, json={"is_admin": False}).status_code == 400
+
+
+def test_login_throttling(env):
+    with client() as c:
+        setup_admin(c)
+        x = client()
+        codes = [x.post("/api/auth/login", headers=H, json={"email": "papa@famille.test", "password": "faux"}).status_code
+                 for _ in range(9)]
+        assert codes[:8] == [401] * 8 and codes[8] == 429
+
+
+def test_password_policy(env):
+    smtp, _ = env
+    with client() as papa:
+        setup_admin(papa)
+        _, r = accept(invite(papa, "kid@famille.test", "Kid", smtp), password="court")
+        assert r.status_code == 400
+
+
+def test_legacy_single_user_data_is_claimed_by_first_admin(env):
+    _, tmp = env
+    path = os.path.join(tmp, "a.db")
+    con = sqlite3.connect(path)  # base de la version 1 (sans comptes)
+    con.executescript("""
+      CREATE TABLE profiles (year INTEGER PRIMARY KEY, data TEXT);
+      CREATE TABLE pas_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, year INTEGER, month INTEGER,
+        declarant TEXT, kind TEXT, base REAL, amount REAL, rate REAL, origin TEXT, note TEXT, created_at TEXT);
+      INSERT INTO profiles VALUES (2026, '{"salaire1": 42000}');
+      INSERT INTO pas_lines(year,month,declarant,kind,base,amount) VALUES (2026,1,'1','retenue',3000,210);""")
+    con.commit(); con.close()
+    with client() as c:
+        setup_admin(c)
+        assert c.get("/api/profile/2026").json()["salaire1"] == 42000
+        assert c.get("/api/pas/2026").json()["lines"][0]["amount"] == 210

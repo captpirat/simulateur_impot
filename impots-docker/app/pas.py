@@ -136,25 +136,30 @@ def parse_csv(content: str) -> list[dict]:
 
 
 # ------------------------------------------------------------ stockage
-def add_line(l: dict) -> int:
+def add_line(l: dict, user_id: int) -> int:
     return db.execute(
-        "INSERT INTO pas_lines(year,month,declarant,kind,base,amount,rate,origin,note,created_at)"
-        " VALUES(?,?,?,?,?,?,?,?,?,?)",
-        (int(l["year"]), int(l["month"]), str(l.get("declarant", "1")), l.get("kind", "retenue"),
+        "INSERT INTO pas_lines(user_id,year,month,declarant,kind,base,amount,rate,origin,note,created_at)"
+        " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        (user_id, int(l["year"]), int(l["month"]), str(l.get("declarant", "1")), l.get("kind", "retenue"),
          num(l.get("base")), num(l.get("amount")),
          None if l.get("rate") in (None, "") else num(l.get("rate")),
          l.get("origin", "saisie"), l.get("note", ""), db.now()))
 
 
-def lines(year: int) -> list[dict]:
-    return db.rows("SELECT * FROM pas_lines WHERE year=? ORDER BY month, declarant, id", (year,))
+def lines(year: int, user_id: int) -> list[dict]:
+    return db.rows("SELECT * FROM pas_lines WHERE year=? AND user_id=? ORDER BY month, declarant, id",
+                   (year, user_id))
+
+
+def delete_line(line_id: int, user_id: int) -> bool:
+    return db.execute_count("DELETE FROM pas_lines WHERE id=? AND user_id=?", (line_id, user_id)) > 0
 
 
 # ------------------------------------------------------------ synthèse
-def summary(year: int, profile: dict) -> dict:
-    p, _ = params.resolve(year)
+def summary(year: int, profile: dict, user_id: int) -> dict:
+    p, _ = params.resolve(year, user_id)
     sim = engine.calculer(profile, p)
-    ls = [l for l in lines(year) if l["kind"] != "regul"]
+    ls = [l for l in lines(year, user_id) if l["kind"] != "regul"]
 
     by_month: dict[int, dict] = {}
     for l in ls:

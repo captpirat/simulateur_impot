@@ -43,7 +43,7 @@ if [ ! -f .env ]; then
   cp .env.example .env
   chmod 600 .env
   warn "Fichier .env créé à partir de .env.example."
-  echo "  Choisis au moins le PORT (et un APP_PASSWORD), puis relance ./update.sh :"
+  echo "  Choisis au moins le PORT (et si possible PUBLIC_URL et SMTP_*), puis relance ./update.sh :"
   echo "    nano $(pwd)/.env"
   exit 0
 fi
@@ -150,13 +150,9 @@ ok "Application en ligne"
 if [ "$PARAMS" = 1 ]; then
   step "Mise à jour des paramètres fiscaux officiels"
   "${DC[@]}" exec -T "$SERVICE" python - <<'PY' || warn "Mise à jour des paramètres impossible (voir l'onglet Paramètres)."
-import base64, json, os, urllib.request
-req = urllib.request.Request("http://127.0.0.1:8000/api/update", method="POST")
-pw = os.environ.get("APP_PASSWORD")
-if pw:
-    tok = base64.b64encode(f"{os.environ.get('APP_USER', 'admin')}:{pw}".encode()).decode()
-    req.add_header("Authorization", "Basic " + tok)
-res = json.load(urllib.request.urlopen(req, timeout=120))
+from app import db, updater
+db.init()
+res = updater.run_all()
 for src, r in res.items():
     if r.get("status") == "ok":
         ch = r.get("changes") or []
@@ -166,7 +162,16 @@ for src, r in res.items():
 PY
 fi
 
-# --- 7. nettoyage optionnel
+# --- 7. premier démarrage : code d'installation
+users=$("${DC[@]}" exec -T "$SERVICE" python -c "from app import db, auth; db.init(); print(auth.user_count())" 2>/dev/null || echo "?")
+if [ "$users" = "0" ]; then
+  code=$("${DC[@]}" logs "$SERVICE" 2>/dev/null | grep -o "Code d'installation : [0-9-]*" | tail -1 | awk '{print $NF}')
+  echo
+  echo "${B}Aucun compte n'existe encore.${N} Ouvre l'application et crée le compte administrateur"
+  echo "avec le code d'installation : ${B}${code:-voir « docker compose logs $SERVICE »}${N}"
+fi
+
+# --- 8. nettoyage optionnel
 if [ "$PRUNE" = 1 ]; then
   step "Suppression des images sans tag (dangling)"
   docker image prune -f

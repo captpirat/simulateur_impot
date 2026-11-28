@@ -7,9 +7,10 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 
 async function api(path, opts = {}) {
-  const o = { ...opts };
-  if (o.body && !(o.body instanceof FormData)) { o.body = JSON.stringify(o.body); o.headers = { "Content-Type": "application/json" }; }
+  const o = { ...opts, headers: { "X-Requested-With": "fetch", ...(opts.headers || {}) }, credentials: "same-origin" };
+  if (o.body && !(o.body instanceof FormData)) { o.body = JSON.stringify(o.body); o.headers["Content-Type"] = "application/json"; }
   const r = await fetch(path, o);
+  if (r.status === 401 && !path.startsWith("/api/auth/")) { showAuth("login", "Session expirée : reconnecte-toi."); throw new Error("Connexion requise"); }
   if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch { } throw new Error(m); }
   return r.json();
 }
@@ -26,6 +27,8 @@ $$(".tabs button").forEach(b => b.addEventListener("click", () => {
   refreshTab(b.dataset.tab);
 }));
 function refreshTab(t) {
+  if (t === "me") loadMe();
+  if (t === "adm") loadAdmin();
   if (!state.year) return;
   if (t === "pas") loadPas();
   if (t === "par") loadParams();
@@ -308,7 +311,104 @@ async function setYear(y) {
   runSim(); checkProv();
   const t = $(".tabs button.active").dataset.tab; refreshTab(t);
 }
-(async () => {
+// ------------------------------------------------------------ comptes
+const box = (cls, html) => `<div class="${cls}">${html}</div>`;
+function showAuth(mode, msg = "", kind = "alert") {
+  $("#appRoot").hidden = true; $("#authScreen").hidden = false;
+  $$("#authScreen form").forEach(f => f.hidden = f.dataset.mode !== mode);
+  $("#authMsg").innerHTML = msg ? box(kind, esc(msg)) : "";
+  $(`#authScreen form[data-mode="${mode}"] input:not([disabled])`)?.focus();
+}
+$$("[data-go]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); showAuth(a.dataset.go); }));
+function formData(f) { return Object.fromEntries(new FormData(f).entries()); }
+function samePw(d, a, b) { if (d[a] !== d[b]) throw new Error("Les deux mots de passe ne correspondent pas."); }
+function onSubmit(form, fn) {
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
+    const out = form.querySelector(".msg") || $("#authMsg");
+    out.innerHTML = "";
+    try { await fn(formData(form), out); } catch (err) { out.innerHTML = box("alert", esc(err.message)); }
+    finally { btn.disabled = false; }
+  });
+}
+onSubmit($("#fLogin"), async d => { const r = await api("/api/auth/login", { method: "POST", body: d }); $("#fLogin").reset(); startApp(r.user); });
+onSubmit($("#fForgot"), async (d, out) => { const r = await api("/api/auth/forgot", { method: "POST", body: d }); out.innerHTML = box("ok-box", esc(r.message)); });
+onSubmit($("#fSetup"), async d => { samePw(d, "password", "password2"); const r = await api("/api/auth/setup", { method: "POST", body: d }); startApp(r.user); });
+onSubmit($("#fToken"), async d => {
+  samePw(d, "password", "password2");
+  const r = await api("/api/auth/accept", { method: "POST", body: { ...d, token: state.token } });
+  history.replaceState(null, "", "/"); startApp(r.user);
+});
+$("#logout").addEventListener("click", async () => {
+  await api("/api/auth/logout", { method: "POST" });
+  location.replace("/?bye=1");
+});
+
+async function loadMe() {
+  const u = await api("/api/me");
+  $("#fMe").elements.email.value = u.email; $("#fMe").elements.name.value = u.name || "";
+}
+onSubmit($("#fMe"), async (d, out) => { state.user = await api("/api/me", { method: "PUT", body: d }); $("#whoami").textContent = state.user.name; out.innerHTML = box("ok-box", "✔ Enregistré"); });
+onSubmit($("#fPw"), async (d, out) => { samePw(d, "new", "new2"); await api("/api/me/password", { method: "POST", body: d }); $("#fPw").reset(); out.innerHTML = box("ok-box", "✔ Mot de passe changé"); });
+
+function linkResult(r, what) {
+  if (r.sent) return box("ok-box", `✔ ${what} envoyé(e) par e-mail.`);
+  return box(r.error ? "alert" : "ok-box", `${r.error ? esc(r.error) + "<br>" : ""}Transmets ce lien à la personne (valable ${what.startsWith("Invitation") ? "7 jours" : "2 heures"}) :` +
+    `<div class="linkbox"><input readonly value="${esc(r.link)}"><button type="button" class="copy">Copier</button></div>`);
+}
+document.addEventListener("click", e => {
+  if (!e.target.classList.contains("copy")) return;
+  const inp = e.target.previousElementSibling; inp.select();
+  const done = () => { e.target.textContent = "✔ Copié"; };
+  if (navigator.clipboard) navigator.clipboard.writeText(inp.value).then(done, () => { document.execCommand("copy"); done(); });
+  else { document.execCommand("copy"); done(); }
+});
+async function loadAdmin() {
+  const d = await api("/api/admin/users");
+  $("#admSmtp").innerHTML = d.smtp ? (d.public_url ? "" : box("alert", "PUBLIC_URL n'est pas défini dans .env : « mot de passe oublié » est désactivé et les liens envoyés utilisent l'adresse de ton navigateur."))
+    : box("alert", "Aucun serveur d'e-mail configuré (SMTP_* dans .env) : les liens d'invitation et de réinitialisation s'affichent ici, à transmettre toi-même.");
+  const me = state.user.id;
+  $("#usersTable").innerHTML = `<tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th>Dernière connexion</th><th></th></tr>` + d.users.map(u => `
+    <tr><td>${esc(u.name)}${u.active ? "" : ' <span class="badge warn">désactivé</span>'}</td><td>${esc(u.email)}</td>
+    <td>${u.is_admin ? '<span class="badge ok">admin</span>' : "membre"}</td>
+    <td>${u.last_login ? new Date(u.last_login).toLocaleString("fr-FR") : "–"}</td>
+    <td><div class="actions-cell">${u.id === me ? '<span class="muted">toi</span>' : `
+      <button class="edit" data-act="reset" data-id="${u.id}">🔑 Lien mot de passe</button>
+      <button class="edit" data-act="${u.active ? "disable" : "enable"}" data-id="${u.id}">${u.active ? "Désactiver" : "Réactiver"}</button>
+      <button class="edit" data-act="${u.is_admin ? "unadmin" : "admin"}" data-id="${u.id}">${u.is_admin ? "Retirer admin" : "Rendre admin"}</button>
+      <button class="edit" data-act="delete" data-id="${u.id}" data-name="${esc(u.name)}">🗑️ Supprimer</button>`}</div><div class="msg" id="umsg${u.id}"></div></td></tr>`).join("");
+  $("#invitesTable").innerHTML = d.invites.length ? `<tr><th>E-mail</th><th>Expire le</th><th></th></tr>` + d.invites.map(i => `
+    <tr><td>${esc(i.name ? i.name + " – " : "")}${esc(i.email)}</td><td>${new Date(i.expires_at).toLocaleDateString("fr-FR")}</td>
+    <td><button class="edit" data-act="cancel" data-email="${esc(i.email)}">Annuler</button></td></tr>`).join("")
+    : `<tr><td class="muted">Aucune invitation en attente.</td></tr>`;
+}
+onSubmit($("#fInvite"), async (d, out) => {
+  const r = await api("/api/admin/invite", { method: "POST", body: { ...d, is_admin: $("#fInvite").elements.is_admin.checked } });
+  $("#fInvite").reset(); out.innerHTML = linkResult(r, "Invitation"); loadAdmin();
+});
+$("#tab-adm").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const id = b.dataset.id, act = b.dataset.act;
+  try {
+    if (act === "reset") { const r = await api(`/api/admin/users/${id}/reset`, { method: "POST" }); $("#umsg" + id).innerHTML = linkResult(r, "Lien de réinitialisation"); return; }
+    if (act === "delete") {
+      if (!confirm(`Supprimer le compte de ${b.dataset.name} et TOUTES ses données (situation, prélèvements, scénarios) ? C'est définitif.`)) return;
+      await api(`/api/admin/users/${id}`, { method: "DELETE" });
+    } else if (act === "cancel") await api(`/api/admin/invites/${encodeURIComponent(b.dataset.email)}`, { method: "DELETE" });
+    else await api(`/api/admin/users/${id}`, { method: "PATCH", body: act === "disable" ? { active: false } : act === "enable" ? { active: true } : { is_admin: act === "admin" } });
+    loadAdmin();
+  } catch (err) { alert(err.message); }
+});
+
+let started = false;
+async function startApp(user) {
+  state.user = user;
+  $("#authScreen").hidden = true; $("#appRoot").hidden = false;
+  $("#whoami").textContent = user.name || user.email;
+  $$(".admin-only").forEach(e => e.hidden = !user.is_admin);
+  if (started) { setYear(state.year); return; }
+  started = true;
   const y = await api("/api/years");
   const sel = $("#year");
   sel.innerHTML = y.years.map(v => `<option value="${v}">${v} (décl. ${v + 1})</option>`).join("");
@@ -316,6 +416,28 @@ async function setYear(y) {
   if (!y.years.includes(start)) start = y.current;
   sel.value = start;
   sel.addEventListener("change", () => { try { localStorage.setItem("year", sel.value); } catch { } setYear(sel.value); });
-  try { const t = localStorage.getItem("tab"); if (t) $(`.tabs button[data-tab="${t}"]`)?.click(); } catch { }
+  try { const t = localStorage.getItem("tab"); const b = t && $(`.tabs button[data-tab="${t}"]`); if (b && !b.hidden) b.click(); } catch { }
   setYear(start);
+}
+
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const st = await api("/api/auth/status");
+  $("#forgotLink").hidden = !st.forgot_enabled;
+  const token = q.get("invite") || q.get("reset");
+  if (token) {
+    state.token = token;
+    try {
+      const t = await api(`/api/auth/token/${encodeURIComponent(token)}`);
+      const inv = t.purpose === "invite";
+      $("#tokenTitle").textContent = inv ? "Bienvenue ! Crée ton mot de passe" : "Nouveau mot de passe";
+      $("#tokenInfo").textContent = (inv ? "Compte : " : "Pour le compte ") + t.email;
+      $("#tokenName").hidden = !inv; $("#fToken").elements.name.value = t.name || "";
+      return showAuth("token");
+    } catch (err) { history.replaceState(null, "", "/"); return showAuth(st.needs_setup ? "setup" : "login", err.message); }
+  }
+  if (q.has("bye")) history.replaceState(null, "", "/");
+  if (st.needs_setup) return showAuth("setup");
+  if (!st.authenticated) return showAuth("login", q.has("bye") ? "Tu es déconnecté(e)." : "", "ok-box");
+  startApp(st.user);
 })();

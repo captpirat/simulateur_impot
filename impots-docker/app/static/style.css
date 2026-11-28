@@ -82,3 +82,18 @@ pre { background: var(--surface-2); padding: .6rem; border-radius: 8px; overflow
 code { font-size: .85em; }
 input, select { max-width: 100%; min-width: 0; }
 .lines td.num { white-space: normal; }
+.auth { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.authbox { width: min(420px, 100%); }
+.authbox .brand { margin-bottom: 1rem; }
+.authbox .form button.primary { width: 100%; margin-top: .3rem; }
+.authbox a, .prose a { color: var(--accent); }
+.userbox { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .88rem; }
+.userbox button { padding: .3rem .55rem; font-size: .82rem; }
+.msg:empty { display: none; }
+.msg, #authMsg { margin-top: .6rem; }
+.ok-box { background: var(--surface-2); border-radius: 10px; padding: .6rem .8rem; font-size: .9rem; }
+.linkbox { display: flex; gap: .4rem; margin-top: .4rem; } .linkbox input { flex: 1; font-size: .8rem; }
+.data td .actions-cell { display: flex; gap: .3rem; flex-wrap: wrap; }
+[hidden] { display: none !important; }
+.yearbox { flex-wrap: wrap; }
+@media (max-width: 520px) { .userbox { width: 100%; justify-content: space-between; } }

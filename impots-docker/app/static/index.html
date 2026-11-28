@@ -8,12 +8,55 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- ÉCRAN DE CONNEXION / INSTALLATION / INVITATION / RÉINITIALISATION -->
+<div id="authScreen" class="auth" hidden>
+  <div class="authbox card">
+    <div class="brand"><span class="logo">€</span><div><h1>Mes impôts</h1><small>Simulateur familial</small></div></div>
+    <form id="fLogin" class="form" data-mode="login" hidden>
+      <h2>Connexion</h2>
+      <label>E-mail <input name="email" type="email" autocomplete="username" required></label>
+      <label>Mot de passe <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary" type="submit">Se connecter</button>
+      <p><a href="#" data-go="forgot" id="forgotLink">Mot de passe oublié ?</a></p>
+    </form>
+    <form id="fForgot" class="form" data-mode="forgot" hidden>
+      <h2>Mot de passe oublié</h2>
+      <p class="muted">Indique ton e-mail : tu recevras un lien pour choisir un nouveau mot de passe.</p>
+      <label>E-mail <input name="email" type="email" autocomplete="username" required></label>
+      <button class="primary" type="submit">Envoyer le lien</button>
+      <p><a href="#" data-go="login">← Retour à la connexion</a></p>
+    </form>
+    <form id="fSetup" class="form" data-mode="setup" hidden>
+      <h2>Installation – compte administrateur</h2>
+      <p class="muted">Premier démarrage. Le code d'installation s'affiche dans les logs du conteneur
+        (<code>docker compose logs impots</code>) et à la fin de <code>./update.sh</code>.</p>
+      <label>Code d'installation <input name="code" autocomplete="off" placeholder="1234-5678" required></label>
+      <label>Ton prénom <input name="name" autocomplete="given-name" required></label>
+      <label>E-mail <input name="email" type="email" autocomplete="username" required></label>
+      <label>Mot de passe (10 caractères minimum) <input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+      <label>Confirmation <input name="password2" type="password" autocomplete="new-password" minlength="10" required></label>
+      <button class="primary" type="submit">Créer le compte administrateur</button>
+    </form>
+    <form id="fToken" class="form" data-mode="token" hidden>
+      <h2 id="tokenTitle">Choisir un mot de passe</h2>
+      <p class="muted" id="tokenInfo"></p>
+      <label id="tokenName">Ton prénom <input name="name" autocomplete="given-name"></label>
+      <label>Mot de passe (10 caractères minimum) <input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+      <label>Confirmation <input name="password2" type="password" autocomplete="new-password" minlength="10" required></label>
+      <button class="primary" type="submit">Valider</button>
+    </form>
+    <div id="authMsg"></div>
+  </div>
+</div>
+
+<div id="appRoot" hidden>
 <header class="top">
   <div class="brand"><span class="logo">€</span><div><h1>Mes impôts</h1><small>Simulateur IR &amp; suivi du prélèvement à la source</small></div></div>
   <div class="yearbox">
     <label for="year">Revenus</label>
     <select id="year"></select>
     <span id="provBadge" class="badge warn" hidden title="Le barème de cette année n'est pas encore publié : valeurs de l'année précédente utilisées.">barème provisoire</span>
+    <span class="userbox"><span id="whoami"></span> <button id="logout" title="Se déconnecter">⎋ Déconnexion</button></span>
   </div>
 </header>
 <nav class="tabs" role="tablist">
@@ -22,6 +65,8 @@
   <button data-tab="pas">💶 Suivi prélèvements</button>
   <button data-tab="par">⚙️ Paramètres</button>
   <button data-tab="doc">📖 Notice</button>
+  <button data-tab="me">👤 Mon compte</button>
+  <button data-tab="adm" class="admin-only" hidden>🛡️ Administration</button>
 </nav>
 
 <main>
@@ -120,8 +165,9 @@
   <div class="card">
     <div class="row-between">
       <div><h2>Paramètres fiscaux – revenus <span class="yr"></span></h2>
+      <p class="muted">Les valeurs officielles sont communes à tous ; un ajustement manuel ne s'applique qu'à ton compte.</p>
       <p class="muted" id="lastUpdate"></p></div>
-      <button id="updateNow" class="primary">🔄 Mettre à jour depuis les sources officielles</button>
+      <button id="updateNow" class="primary admin-only" hidden>🔄 Mettre à jour depuis les sources officielles</button>
     </div>
     <div id="updateMsg"></div>
     <div class="scroll"><table id="parTable" class="data"></table></div>
@@ -130,7 +176,6 @@
     <h2>Journal des mises à jour</h2>
     <div class="scroll"><table id="logTable" class="data"></table></div>
   </div>
-  <div class="card"><h2>Sauvegarde</h2><p><a href="/api/export" class="button">⬇️ Exporter mes données (JSON)</a></p></div>
 </section>
 
 <!-- NOTICE -->
@@ -147,11 +192,59 @@
     <p>Une valeur n'est retenue que si elle passe des contrôles de cohérence. Tant que la loi de finances de l'année n'est pas publiée, le barème de l'année précédente est utilisé et signalé « provisoire ». Tu peux toujours forcer une valeur dans l'onglet Paramètres.</p>
     <h3>Suivi des prélèvements</h3>
     <p>Enregistre ta situation de l'année dans le simulateur, puis saisis ou importe tes prélèvements (fiches de paie PDF, CSV, ou saisie manuelle à partir de l'espace « Gérer mon prélèvement à la source » sur impots.gouv.fr). L'outil projette le total prélevé à fin décembre et estime le solde de septembre N+1 (à payer ou remboursé), ainsi que le taux qu'il faudrait appliquer sur les mois restants pour finir à zéro.</p>
+    <h3>Comptes</h3>
+    <p>Chaque membre de la famille a son propre compte : sa situation, ses scénarios, ses prélèvements et ses ajustements de paramètres ne sont visibles que par lui. Seuls les paramètres fiscaux officiels sont communs.</p>
     <h3>Limites</h3>
     <p>Outil personnel, pas un conseil fiscal. Ne sont pas modélisés : demi-part parent isolé ou invalidité, régime réel LMNP, plus-values et revenus du capital (PFU), CEHR/CDHR, détail des réductions et crédits (un montant global peut être saisi). Pour un calcul définitif : simulateur officiel sur impots.gouv.fr.</p>
   </div>
 </section>
+<!-- MON COMPTE -->
+<section id="tab-me" class="tab">
+  <div class="grid2">
+    <form id="fMe" class="card form">
+      <h2>Mon compte</h2>
+      <label>E-mail <input name="email" disabled></label>
+      <label>Prénom <input name="name" maxlength="80" required></label>
+      <button class="primary" type="submit">Enregistrer</button>
+      <div class="msg"></div>
+    </form>
+    <form id="fPw" class="card form">
+      <h2>Changer de mot de passe</h2>
+      <label>Mot de passe actuel <input name="current" type="password" autocomplete="current-password" required></label>
+      <label>Nouveau mot de passe (10 caractères min.) <input name="new" type="password" autocomplete="new-password" minlength="10" required></label>
+      <label>Confirmation <input name="new2" type="password" autocomplete="new-password" minlength="10" required></label>
+      <button class="primary" type="submit">Changer</button>
+      <p class="muted">Tes autres appareils seront déconnectés.</p>
+      <div class="msg"></div>
+    </form>
+  </div>
+  <div class="card"><h2>Mes données</h2>
+    <p class="muted">Ta situation, tes scénarios et tes prélèvements ne sont visibles que par toi : l'administrateur ne les voit pas dans l'application.</p>
+    <p><a href="/api/export" class="button">⬇️ Exporter mes données (JSON)</a></p></div>
+</section>
+
+<!-- ADMINISTRATION -->
+<section id="tab-adm" class="tab">
+  <div id="admSmtp"></div>
+  <div class="grid2">
+    <form id="fInvite" class="card form">
+      <h2>Inviter un membre de la famille</h2>
+      <label>Prénom <input name="name" maxlength="80"></label>
+      <label>E-mail <input name="email" type="email" required></label>
+      <label class="check"><input name="is_admin" type="checkbox"> Administrateur (peut gérer les comptes)</label>
+      <button class="primary" type="submit">✉️ Envoyer l'invitation</button>
+      <div class="msg"></div>
+    </form>
+    <div class="card">
+      <h2>Comptes</h2>
+      <div class="scroll"><table id="usersTable" class="data"></table></div>
+      <h2>Invitations en attente</h2>
+      <div class="scroll"><table id="invitesTable" class="data"></table></div>
+    </div>
+  </div>
+</section>
 </main>
+</div>
 <script src="app.js"></script>
 </body>
 </html>

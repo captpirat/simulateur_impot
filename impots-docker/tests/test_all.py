@@ -114,13 +114,14 @@ def test_payslip_without_percent_sign():
 
 def test_csv_and_summary():
     db.init()
+    uid = db.execute("INSERT INTO users(email,name) VALUES('csv@test.fr','csv')")
     content = "annee;mois;declarant;type;base;montant;taux\n" + "\n".join(
         f"2026;{m};1;retenue;3000,00;210,00;7,0" for m in range(1, 11))
     ls = pas.parse_csv(content)
     assert len(ls) == 10 and ls[0]["rate"] == 0.07
     for l in ls:
-        pas.add_line(l)
-    s = pas.summary(2026, {"situation": "seul", "salaire1": 36000})
+        pas.add_line(l, uid)
+    s = pas.summary(2026, {"situation": "seul", "salaire1": 36000}, uid)
     assert s["preleve"] == 2100 and s["dernier_mois"] == 10
     assert s["projete_fin_annee"] == 2520
     assert abs(s["solde_estime"] - (s["impot_attendu"] - 2520)) < 0.01
