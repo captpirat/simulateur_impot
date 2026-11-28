@@ -7,14 +7,40 @@ officiels et le suivi de tes prélèvements à la source.
 ## Démarrage
 
 ```bash
-docker compose up -d --build
+./update.sh          # 1er lancement : crée .env et s'arrête
+nano .env            # choisis PORT, APP_PASSWORD, DATA_DIR…
+./update.sh          # construit et démarre
 ```
 
-Puis ouvre `http://<ton-serveur>:8080`.
-Tes données (situation, prélèvements, paramètres) sont dans `./data/impots.db`.
+L'application est ensuite sur `http://<ton-serveur>:<PORT>`.
+Avant de démarrer, le script vérifie que le port est libre et indique quel
+conteneur l'occupe s'il est déjà pris.
 
-Si le port est accessible en dehors de chez toi, mets un mot de passe dans
-`compose.yaml` (`APP_PASSWORD`), ou passe par ton reverse proxy / VPN.
+### Configuration (`.env`)
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `PORT` | `8080` | Port de ta machine |
+| `BIND_ADDRESS` | `0.0.0.0` | `127.0.0.1` pour n'écouter qu'en local (derrière un reverse proxy) |
+| `CONTAINER_NAME` / `COMPOSE_PROJECT_NAME` / `IMAGE_NAME` | `impots` / `impots` / `impots-simulateur` | Noms Docker, à changer en cas de collision |
+| `DATA_DIR` | `./data` | Dossier de la base et des sauvegardes (chemin absolu possible) |
+| `PUID` / `PGID` | `1000` | Propriétaire des fichiers (`id -u` / `id -g`, ex. sur un NAS) |
+| `APP_USER` / `APP_PASSWORD` | `admin` / vide | Mot de passe HTTP Basic (aucun si vide) |
+| `AUTO_UPDATE` / `UPDATE_INTERVAL_HOURS` | `1` / `24` | Mise à jour automatique des paramètres officiels |
+| `TZ` | `Europe/Paris` | Fuseau horaire |
+| `KEEP_BACKUPS` | `10` | Sauvegardes conservées par `update.sh` |
+
+Le fichier `.env` n'est pas versionné, car il peut contenir ton mot de passe.
+
+### Derrière un reverse proxy (Traefik, Nginx Proxy Manager, Caddy…)
+
+```bash
+cp compose.override.example.yaml compose.override.yaml   # puis adapte le nom du réseau
+./update.sh
+```
+
+Avec cet override, aucun port n'est publié sur la machine : le proxy cible
+`http://<CONTAINER_NAME>:8000`.
 
 ## Mettre à jour
 
@@ -33,7 +59,7 @@ Options : `--no-backup`, `--no-pull`, `--no-params`, et `--prune` pour supprimer
 les anciennes images sans tag. `./update.sh --help` les détaille.
 
 Pour restaurer une sauvegarde : `docker compose down`, puis copie
-`data/backups/impots-AAAAMMJJ-HHMMSS.db` vers `data/impots.db`, puis
+`<DATA_DIR>/backups/impots-AAAAMMJJ-HHMMSS.db` vers `<DATA_DIR>/impots.db`, puis
 `docker compose up -d`.
 
 ## Ce que fait l'application
@@ -79,20 +105,10 @@ fragile et risqué. L'application propose donc :
 Aucune donnée personnelle ne sort du conteneur : il fait seulement des
 requêtes GET vers les deux sources publiques ci-dessus.
 
-## Variables d'environnement
-
-| Variable | Défaut | Rôle |
-|---|---|---|
-| `APP_PASSWORD` / `APP_USER` | vide / `admin` | Authentification HTTP Basic si un mot de passe est défini |
-| `PUID` / `PGID` | `1000` | Utilisateur propriétaire de `./data` (sur un NAS : ton `id -u` / `id -g`) |
-| `AUTO_UPDATE` | `1` | `0` désactive les mises à jour automatiques |
-| `UPDATE_INTERVAL_HOURS` | `24` | Fréquence des vérifications |
-| `OPENFISCA_BASE`, `BOFIP_PAS_URL` | URLs officielles | Pour pointer vers un miroir |
-
 ## Sauvegarde
 
 Paramètres → « Exporter mes données » produit un fichier JSON. Tu peux aussi
-copier simplement `./data/impots.db`.
+copier simplement `<DATA_DIR>/impots.db`.
 
 ## Tests
 

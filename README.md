@@ -8,7 +8,7 @@ Démarrage rapide :
 
 ```bash
 cd impots-docker
-docker compose up -d --build
+./update.sh     # crée .env au 1er lancement : choisis ton PORT, puis relance
 ```
 
-Puis http://localhost:8080 — voir [`impots-docker/README.md`](impots-docker/README.md).
+Puis http://<ton-serveur>:<PORT> — voir [`impots-docker/README.md`](impots-docker/README.md).

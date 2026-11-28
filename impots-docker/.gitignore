@@ -1,4 +1,6 @@
 data/*
 !data/.gitkeep
+.env
+compose.override.yaml
 __pycache__/
 *.pyc

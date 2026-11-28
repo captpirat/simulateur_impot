@@ -4,19 +4,19 @@
 # rafraîchissement des paramètres fiscaux officiels.
 #
 # Usage : ./update.sh [options]
-#   --no-backup   ne pas sauvegarder data/impots.db avant la mise à jour
+#   --no-backup   ne pas sauvegarder la base avant la mise à jour
 #   --no-pull     ne pas faire de git pull (reconstruit le code local tel quel)
 #   --no-params   ne pas relancer la mise à jour des paramètres officiels
 #   --prune       supprimer ensuite les images Docker « dangling » (sans tag)
 #   -h, --help    afficher cette aide
 #
-# Variables : KEEP_BACKUPS (défaut 10) = nombre de sauvegardes conservées.
+# Configuration (port, dossier de données, mot de passe…) : fichier .env.
+# Au premier lancement, .env est créé à partir de .env.example.
 set -Eeuo pipefail
 
 cd "$(dirname "$(readlink -f "$0")")"
 
 BACKUP=1 PULL=1 PARAMS=1 PRUNE=0
-KEEP_BACKUPS="${KEEP_BACKUPS:-10}"
 SERVICE=impots
 
 for arg in "$@"; do
@@ -25,7 +25,7 @@ for arg in "$@"; do
     --no-pull) PULL=0 ;;
     --no-params) PARAMS=0 ;;
     --prune) PRUNE=1 ;;
-    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Option inconnue : $arg (voir --help)" >&2; exit 2 ;;
   esac
 done
@@ -35,7 +35,33 @@ step() { echo "${B}==> $*${N}"; }
 ok()   { echo "${G}✔ $*${N}"; }
 warn() { echo "${Y}⚠ $*${N}"; }
 die()  { echo "${R}✘ $*${N}" >&2; exit 1; }
-trap 'die "Échec à la ligne $LINENO. Rien n’a été supprimé ; la sauvegarde éventuelle est dans data/backups/."' ERR
+trap 'die "Échec à la ligne $LINENO. Rien n’a été supprimé ; la sauvegarde éventuelle est dans $DATA_DIR/backups/."' ERR
+DATA_DIR=./data
+
+# --- configuration (.env)
+if [ ! -f .env ]; then
+  cp .env.example .env
+  chmod 600 .env
+  warn "Fichier .env créé à partir de .env.example."
+  echo "  Choisis au moins le PORT (et un APP_PASSWORD), puis relance ./update.sh :"
+  echo "    nano $(pwd)/.env"
+  exit 0
+fi
+# Lecture simple de .env (KEY=VALUE), sans exécuter son contenu
+env_get() {
+  local line v
+  line=$(grep -E "^[[:space:]]*$1=" .env | tail -n1) || true
+  v=${line#*=}
+  v=$(printf '%s' "$v" | sed -E 's/[[:space:]]+#.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//')
+  v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
+  echo "${v:-$2}"
+}
+PORT=$(env_get PORT 8080)
+BIND_ADDRESS=$(env_get BIND_ADDRESS 0.0.0.0)
+DATA_DIR=$(env_get DATA_DIR ./data)
+KEEP_BACKUPS="${KEEP_BACKUPS:-$(env_get KEEP_BACKUPS 10)}"
+[[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "PORT invalide dans .env : '$PORT'"
+mkdir -p "$DATA_DIR"
 
 # --- docker compose (plugin) ou docker-compose (ancien binaire)
 if docker compose version >/dev/null 2>&1; then DC=(docker compose)
@@ -45,9 +71,9 @@ else die "docker compose introuvable."; fi
 running() { [ -n "$("${DC[@]}" ps -q --status running "$SERVICE" 2>/dev/null)" ]; }
 
 # --- 1. sauvegarde
-if [ "$BACKUP" = 1 ] && [ -f data/impots.db ]; then
+if [ "$BACKUP" = 1 ] && [ -f "$DATA_DIR/impots.db" ]; then
   step "Sauvegarde de la base"
-  mkdir -p data/backups
+  mkdir -p "$DATA_DIR/backups"
   name="impots-$(date +%Y%m%d-%H%M%S).db"
   if running; then
     # Copie cohérente via l'API de sauvegarde SQLite, même pendant que l'app tourne
@@ -55,11 +81,11 @@ if [ "$BACKUP" = 1 ] && [ -f data/impots.db ]; then
       "import sqlite3,sys; s=sqlite3.connect('/data/impots.db'); d=sqlite3.connect(sys.argv[1]); s.backup(d); d.close()" \
       "/data/backups/$name"
   else
-    cp -p data/impots.db "data/backups/$name"
+    cp -p "$DATA_DIR/impots.db" "$DATA_DIR/backups/$name"
   fi
-  ok "data/backups/$name"
+  ok "$DATA_DIR/backups/$name"
   # rotation : on garde les KEEP_BACKUPS plus récentes
-  mapfile -t old < <(ls -1t data/backups/impots-*.db 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))")
+  mapfile -t old < <(ls -1t "$DATA_DIR"/backups/impots-*.db 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))")
   if [ "${#old[@]}" -gt 0 ]; then rm -f -- "${old[@]}"; echo "  ${#old[@]} ancienne(s) sauvegarde(s) retirée(s)"; fi
 fi
 
@@ -78,13 +104,30 @@ if [ "$PULL" = 1 ]; then
   else ok "Mis à jour :"; git log --oneline "$before..$after" | sed 's/^/   /'; fi
 fi
 
-# --- 3. image + redémarrage
+# --- 3. port libre ?
+current_port=$("${DC[@]}" port "$SERVICE" 8000 2>/dev/null | awk -F: '{print $NF}' | head -1 || true)
+if [ -f compose.override.yaml ] && grep -q '!reset' compose.override.yaml; then
+  :  # pas de port publié (reverse proxy)
+elif [ "$current_port" != "$PORT" ]; then
+  in_use=""
+  if command -v ss >/dev/null 2>&1; then
+    ss -Hltn "sport = :$PORT" 2>/dev/null | grep -q . && in_use=1
+  elif command -v nc >/dev/null 2>&1; then
+    nc -z 127.0.0.1 "$PORT" 2>/dev/null && in_use=1
+  fi
+  if [ -n "$in_use" ]; then
+    other=$(docker ps --format '{{.Names}}\t{{.Ports}}' | grep -E ":$PORT->" | cut -f1 | head -1 || true)
+    die "Le port $PORT est déjà utilisé${other:+ par le conteneur « $other »}. Change PORT dans .env."
+  fi
+fi
+
+# --- 4. image + redémarrage
 step "Reconstruction de l'image"
 "${DC[@]}" build --pull
 step "Redémarrage du conteneur"
 "${DC[@]}" up -d --remove-orphans
 
-# --- 4. santé
+# --- 5. santé
 step "Vérification de santé"
 cid=$("${DC[@]}" ps -q "$SERVICE")
 status=""
@@ -103,7 +146,7 @@ if [ "$status" != "healthy" ]; then
 fi
 ok "Application en ligne"
 
-# --- 5. paramètres officiels
+# --- 6. paramètres officiels
 if [ "$PARAMS" = 1 ]; then
   step "Mise à jour des paramètres fiscaux officiels"
   "${DC[@]}" exec -T "$SERVICE" python - <<'PY' || warn "Mise à jour des paramètres impossible (voir l'onglet Paramètres)."
@@ -123,11 +166,16 @@ for src, r in res.items():
 PY
 fi
 
-# --- 6. nettoyage optionnel
+# --- 7. nettoyage optionnel
 if [ "$PRUNE" = 1 ]; then
   step "Suppression des images sans tag (dangling)"
   docker image prune -f
 fi
 
-port=$("${DC[@]}" port "$SERVICE" 8000 2>/dev/null | awk -F: '{print $NF}' | head -1)
-ok "Terminé — http://localhost:${port:-8080}"
+port=$("${DC[@]}" port "$SERVICE" 8000 2>/dev/null | awk -F: '{print $NF}' | head -1 || true)
+if [ -n "$port" ] && [ "$port" != "0" ]; then
+  host=$([ "$BIND_ADDRESS" = "0.0.0.0" ] && (hostname -I 2>/dev/null | awk '{print $1}') || echo "$BIND_ADDRESS")
+  ok "Terminé — http://${host:-localhost}:$port"
+else
+  ok "Terminé — accessible via ton reverse proxy (http://$(env_get CONTAINER_NAME impots):8000)"
+fi

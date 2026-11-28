@@ -1,18 +1,19 @@
+# Toute la configuration se fait dans le fichier .env (copie de .env.example).
 services:
   impots:
     build: .
-    image: impots-simulateur:latest
-    container_name: impots
-    restart: unless-stopped
+    image: ${IMAGE_NAME:-impots-simulateur}:latest
+    container_name: ${CONTAINER_NAME:-impots}
+    restart: ${RESTART_POLICY:-unless-stopped}
     ports:
-      - "8080:8000"          # http://<ton-serveur>:8080
+      - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-8080}:8000"
     volumes:
-      - ./data:/data         # base SQLite : ta situation, tes prélèvements, les paramètres
+      - ${DATA_DIR:-./data}:/data
     environment:
-      TZ: Europe/Paris
-      PUID: "1000"                   # propriétaire des fichiers de ./data (id -u / id -g)
-      PGID: "1000"
-      AUTO_UPDATE: "1"               # vérifie les sources officielles au démarrage puis…
-      UPDATE_INTERVAL_HOURS: "24"    # …toutes les 24 h
-      APP_USER: admin
-      APP_PASSWORD: ""               # mets un mot de passe si le port est accessible hors de chez toi
+      TZ: ${TZ:-Europe/Paris}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      APP_USER: ${APP_USER:-admin}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      AUTO_UPDATE: ${AUTO_UPDATE:-1}
+      UPDATE_INTERVAL_HOURS: ${UPDATE_INTERVAL_HOURS:-24}

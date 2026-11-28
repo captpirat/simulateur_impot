@@ -4,3 +4,7 @@ data/
 tests/
 .git
 *.md
+.env
+.env.*
+compose*.yaml
+update.sh

@@ -1,0 +1,17 @@
+# Exemple : passer par un reverse proxy (Traefik, Nginx Proxy Manager, Caddy…)
+# déjà relié à un réseau Docker externe, sans exposer de port sur la machine.
+#
+#   cp compose.override.example.yaml compose.override.yaml
+#   (adapte le nom du réseau, puis relance ./update.sh)
+#
+# Dans le proxy, cible : http://<CONTAINER_NAME>:8000  (ex. http://impots:8000)
+services:
+  impots:
+    ports: !reset []
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: proxy   # nom de ton réseau existant : docker network ls
