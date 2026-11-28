@@ -16,6 +16,26 @@ Tes données (situation, prélèvements, paramètres) sont dans `./data/impots.d
 Si le port est accessible en dehors de chez toi, mets un mot de passe dans
 `compose.yaml` (`APP_PASSWORD`), ou passe par ton reverse proxy / VPN.
 
+## Mettre à jour
+
+```bash
+./update.sh
+```
+
+Le script fait, dans l'ordre :
+1. une sauvegarde de la base dans `data/backups/`. Elle est faite à chaud, sans arrêter l'application, et les 10 dernières sont conservées (`KEEP_BACKUPS=20 ./update.sh` pour en garder plus) ;
+2. un `git pull`, qui est refusé s'il y a des modifications locales ;
+3. la reconstruction de l'image et le redémarrage ;
+4. une vérification que l'application répond (les derniers logs s'affichent sinon) ;
+5. la mise à jour des paramètres fiscaux officiels.
+
+Options : `--no-backup`, `--no-pull`, `--no-params`, et `--prune` pour supprimer
+les anciennes images sans tag. `./update.sh --help` les détaille.
+
+Pour restaurer une sauvegarde : `docker compose down`, puis copie
+`data/backups/impots-AAAAMMJJ-HHMMSS.db` vers `data/impots.db`, puis
+`docker compose up -d`.
+
 ## Ce que fait l'application
 
 | Onglet | Rôle |
