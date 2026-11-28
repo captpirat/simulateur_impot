@@ -1,0 +1,18 @@
+services:
+  impots:
+    build: .
+    image: impots-simulateur:latest
+    container_name: impots
+    restart: unless-stopped
+    ports:
+      - "8080:8000"          # http://<ton-serveur>:8080
+    volumes:
+      - ./data:/data         # base SQLite : ta situation, tes prélèvements, les paramètres
+    environment:
+      TZ: Europe/Paris
+      PUID: "1000"                   # propriétaire des fichiers de ./data (id -u / id -g)
+      PGID: "1000"
+      AUTO_UPDATE: "1"               # vérifie les sources officielles au démarrage puis…
+      UPDATE_INTERVAL_HOURS: "24"    # …toutes les 24 h
+      APP_USER: admin
+      APP_PASSWORD: ""               # mets un mot de passe si le port est accessible hors de chez toi

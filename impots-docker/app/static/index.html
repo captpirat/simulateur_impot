@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mes impôts</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232f5fd0'/><text x='16' y='23' font-size='19' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700'>€</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">€</span><div><h1>Mes impôts</h1><small>Simulateur IR &amp; suivi du prélèvement à la source</small></div></div>
+  <div class="yearbox">
+    <label for="year">Revenus</label>
+    <select id="year"></select>
+    <span id="provBadge" class="badge warn" hidden title="Le barème de cette année n'est pas encore publié : valeurs de l'année précédente utilisées.">barème provisoire</span>
+  </div>
+</header>
+<nav class="tabs" role="tablist">
+  <button data-tab="sim" class="active">📊 Simulateur</button>
+  <button data-tab="cmp">🧮 Comparateur</button>
+  <button data-tab="pas">💶 Suivi prélèvements</button>
+  <button data-tab="par">⚙️ Paramètres</button>
+  <button data-tab="doc">📖 Notice</button>
+</nav>
+
+<main>
+<!-- SIMULATEUR -->
+<section id="tab-sim" class="tab active">
+  <div class="grid2">
+    <form id="simForm" class="card form">
+      <h2>1. Situation familiale</h2>
+      <label>Situation du foyer
+        <select name="situation"><option value="couple">Marié(e) / Pacsé(e) – imposition commune</option><option value="seul">Célibataire / divorcé(e) / veuf-veuve</option></select></label>
+      <label>Enfants à charge <input name="enfants" type="number" min="0" step="1"></label>
+      <h2>2. Revenus du travail <small>(net imposable annuel, avant abattement 10 %)</small></h2>
+      <label>Vous – case 1AJ (€) <input name="salaire1" type="number" step="100"></label>
+      <label>Conjoint(e) – case 1BJ (€) <input name="salaire2" type="number" step="100"></label>
+      <label>Autres revenus imposables (€) <input name="autres" type="number" step="100"></label>
+      <h2>3. Location nue</h2>
+      <label>Régime <select name="foncier_regime"><option value="micro">Micro-foncier</option><option value="reel">Réel</option></select></label>
+      <label>Loyers bruts annuels (€) <input name="loyers" type="number" step="100"></label>
+      <label>Charges déductibles – si réel (€) <input name="charges" type="number" step="100"></label>
+      <label class="check"><input name="renov" type="checkbox"> Travaux de rénovation énergétique (déficit majoré)</label>
+      <h2>4. Location meublée (LMNP, micro-BIC)</h2>
+      <label>Recettes annuelles (€) <input name="meuble_recettes" type="number" step="100"></label>
+      <label>Type <select name="meuble_type"><option value="longue">Longue durée / tourisme classé (abt. 50 %)</option><option value="tourisme_nc">Tourisme non classé (abt. 30 %)</option></select></label>
+      <h2>5. Réductions / crédits d'impôt <small>(optionnel)</small></h2>
+      <label>Réductions et crédits estimés (€) <input name="credits" type="number" step="10"></label>
+      <label>Avance reçue en janvier (€) <input name="avance_credits" type="number" step="10"></label>
+      <div class="actions">
+        <button type="button" id="saveProfile" class="primary">💾 Enregistrer comme ma situation <span class="yr"></span></button>
+        <span id="saveMsg" class="muted"></span>
+      </div>
+    </form>
+    <div id="simOut"></div>
+  </div>
+</section>
+
+<!-- COMPARATEUR -->
+<section id="tab-cmp" class="tab">
+  <div class="card">
+    <div class="row-between"><h2>Jusqu'à 5 scénarios côte à côte</h2>
+      <div><button id="cmpFromProfile">↺ Repartir de ma situation</button> <button id="cmpSave" class="primary">💾 Enregistrer</button></div></div>
+    <div class="scroll"><table id="cmpTable" class="cmp"></table></div>
+  </div>
+</section>
+
+<!-- PAS -->
+<section id="tab-pas" class="tab">
+  <div id="pasKpis" class="kpis"></div>
+  <div id="pasAlerts"></div>
+  <div class="grid2">
+    <div class="card">
+      <h2>Prélèvements par mois</h2>
+      <div id="pasChart"></div>
+      <h2>Détail des lignes</h2>
+      <div class="scroll"><table id="pasTable" class="data"></table></div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>Ajouter un prélèvement</h2>
+        <form id="pasForm" class="form compact">
+          <div class="inline">
+            <label>Mois <select name="month"></select></label>
+            <label>Déclarant <select name="declarant"><option value="1">Vous</option><option value="2">Conjoint(e)</option></select></label>
+          </div>
+          <label>Type <select name="kind"></select></label>
+          <div class="inline">
+            <label>Base (net imposable) € <input name="base" type="number" step="0.01"></label>
+            <label>Taux % <input name="rate_pct" type="number" step="0.1"></label>
+          </div>
+          <label>Montant prélevé € <input name="amount" type="number" step="0.01" required></label>
+          <label>Note <input name="note" type="text" maxlength="120"></label>
+          <button class="primary" type="submit">➕ Ajouter</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Récupérer depuis mes documents</h2>
+        <p class="muted">Fiche de paie PDF : les montants sont lus puis pré-remplis ci-dessus, à vérifier avant d'ajouter. Rien ne quitte ton serveur.</p>
+        <label class="file">📄 Lire une fiche de paie (PDF)<input id="payslip" type="file" accept="application/pdf" multiple></label>
+        <div id="payslipMsg" class="muted"></div>
+        <label class="file">📥 Importer un CSV<input id="csvFile" type="file" accept=".csv,text/csv"></label>
+        <details><summary>Format CSV</summary><pre>annee;mois;declarant;type;base;montant;taux
+2026;1;1;retenue;3250,00;243,75;7,5
+2026;2;2;retenue;2600,00;114,40;4,4
+2026;2;1;acompte;0;85,00;</pre><p class="muted">type : retenue, acompte ou regul. « mois » peut aussi être « 2026-01 ».</p></details>
+      </div>
+      <div class="card">
+        <h2>Taux neutre (grille officielle)</h2>
+        <p class="muted">Taux appliqué par défaut par un employeur sans taux transmis (nouvel emploi, option « taux non personnalisé »).</p>
+        <div class="inline"><label>Salaire mensuel net imposable € <input id="tnBase" type="number" value="2500"></label><div id="tnOut" class="big"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PARAMÈTRES -->
+<section id="tab-par" class="tab">
+  <div class="card">
+    <div class="row-between">
+      <div><h2>Paramètres fiscaux – revenus <span class="yr"></span></h2>
+      <p class="muted" id="lastUpdate"></p></div>
+      <button id="updateNow" class="primary">🔄 Mettre à jour depuis les sources officielles</button>
+    </div>
+    <div id="updateMsg"></div>
+    <div class="scroll"><table id="parTable" class="data"></table></div>
+  </div>
+  <div class="card">
+    <h2>Journal des mises à jour</h2>
+    <div class="scroll"><table id="logTable" class="data"></table></div>
+  </div>
+  <div class="card"><h2>Sauvegarde</h2><p><a href="/api/export" class="button">⬇️ Exporter mes données (JSON)</a></p></div>
+</section>
+
+<!-- NOTICE -->
+<section id="tab-doc" class="tab">
+  <div class="card prose">
+    <h2>Comment ça marche</h2>
+    <p>Ce simulateur reprend exactement la logique de ton classeur Excel « Simulateur Impôt Revenu 2026 » : abattement de 10 % par déclarant, micro-foncier / réel et déficit foncier, micro-BIC LMNP, quotient familial et son plafonnement, décote, prélèvements sociaux. Il est vérifié sur le cas-type officiel (couple, 2 enfants, 45 000 € → décote 975,29 € → 147 €).</p>
+    <h3>Mises à jour automatiques</h3>
+    <p>Une fois par jour (et à chaque démarrage), le conteneur interroge :</p>
+    <ul>
+      <li><b>OpenFisca-France</b>, le moteur socio-fiscal open source de l'État (beta.gouv / DINUM), mis à jour à chaque loi de finances : barème, décote, plafond du quotient familial, abattement 10 %, micro-foncier, déficit foncier, seuil de recouvrement.</li>
+      <li><b>Le BOFiP</b> (BOI-BAREME-000037) : grille du taux neutre du prélèvement à la source.</li>
+    </ul>
+    <p>Une valeur n'est retenue que si elle passe des contrôles de cohérence. Tant que la loi de finances de l'année n'est pas publiée, le barème de l'année précédente est utilisé et signalé « provisoire ». Tu peux toujours forcer une valeur dans l'onglet Paramètres.</p>
+    <h3>Suivi des prélèvements</h3>
+    <p>Enregistre ta situation de l'année dans le simulateur, puis saisis ou importe tes prélèvements (fiches de paie PDF, CSV, ou saisie manuelle à partir de l'espace « Gérer mon prélèvement à la source » sur impots.gouv.fr). L'outil projette le total prélevé à fin décembre et estime le solde de septembre N+1 (à payer ou remboursé), ainsi que le taux qu'il faudrait appliquer sur les mois restants pour finir à zéro.</p>
+    <h3>Limites</h3>
+    <p>Outil personnel, pas un conseil fiscal. Ne sont pas modélisés : demi-part parent isolé ou invalidité, régime réel LMNP, plus-values et revenus du capital (PFU), CEHR/CDHR, détail des réductions et crédits (un montant global peut être saisi). Pour un calcul définitif : simulateur officiel sur impots.gouv.fr.</p>
+  </div>
+</section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
