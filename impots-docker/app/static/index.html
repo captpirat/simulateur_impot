@@ -63,6 +63,8 @@
   <button data-tab="sim" class="active">📊 Simulateur</button>
   <button data-tab="cmp">🧮 Comparateur</button>
   <button data-tab="pas">💶 Suivi prélèvements</button>
+  <button data-tab="immo">🏠 Immobilier</button>
+  <button data-tab="bud">🗓️ Budget mensuel</button>
   <button data-tab="par">⚙️ Paramètres</button>
   <button data-tab="doc">📖 Notice</button>
   <button data-tab="me">👤 Mon compte</button>
@@ -83,9 +85,12 @@
       <label>Conjoint(e) – case 1BJ (€) <input name="salaire2" type="number" step="100"></label>
       <label>Autres revenus imposables (€) <input name="autres" type="number" step="100"></label>
       <h2>3. Location nue</h2>
+      <label class="check"><input name="foncier_auto" type="checkbox"> Utiliser mes biens (onglet 🏠 Immobilier)</label>
       <label>Régime <select name="foncier_regime"><option value="micro">Micro-foncier</option><option value="reel">Réel</option></select></label>
       <label>Loyers bruts annuels (€) <input name="loyers" type="number" step="100"></label>
-      <label>Charges déductibles – si réel (€) <input name="charges" type="number" step="100"></label>
+      <label>Charges déductibles – si réel, intérêts compris (€) <input name="charges" type="number" step="100"></label>
+      <label>dont intérêts et frais d'emprunt (€) <input name="interets" type="number" step="100"></label>
+      <label>Déficits fonciers des années précédentes (€) <input name="deficits_anterieurs" type="number" step="100"></label>
       <label class="check"><input name="renov" type="checkbox"> Travaux de rénovation énergétique (déficit majoré)</label>
       <h2>4. Location meublée (LMNP, micro-BIC)</h2>
       <label>Recettes annuelles (€) <input name="meuble_recettes" type="number" step="100"></label>
@@ -192,12 +197,38 @@
     <p>Une valeur n'est retenue que si elle passe des contrôles de cohérence. Tant que la loi de finances de l'année n'est pas publiée, le barème de l'année précédente est utilisé et signalé « provisoire ». Tu peux toujours forcer une valeur dans l'onglet Paramètres.</p>
     <h3>Suivi des prélèvements</h3>
     <p>Enregistre ta situation de l'année dans le simulateur, puis saisis ou importe tes prélèvements (fiches de paie PDF, CSV, ou saisie manuelle à partir de l'espace « Gérer mon prélèvement à la source » sur impots.gouv.fr). L'outil projette le total prélevé à fin décembre et estime le solde de septembre N+1 (à payer ou remboursé), ainsi que le taux qu'il faudrait appliquer sur les mois restants pour finir à zéro.</p>
+    <h3>Immobilier et budget</h3>
+    <p>Dans l'onglet 🏠 Immobilier, ajoute ton bien, importe le tableau d'amortissement de ta banque (Excel, CSV ou PDF) et détaille tes charges : les intérêts de l'année sont calculés automatiquement. Coche ensuite « Utiliser mes biens » dans le simulateur. L'onglet 🗓️ Budget mensuel regroupe retenues, acomptes, taxe foncière et prêts, mois par mois.</p>
     <h3>Comptes</h3>
     <p>Chaque membre de la famille a son propre compte : sa situation, ses scénarios, ses prélèvements et ses ajustements de paramètres ne sont visibles que par lui. Seuls les paramètres fiscaux officiels sont communs.</p>
     <h3>Limites</h3>
-    <p>Outil personnel, pas un conseil fiscal. Ne sont pas modélisés : demi-part parent isolé ou invalidité, régime réel LMNP, plus-values et revenus du capital (PFU), CEHR/CDHR, détail des réductions et crédits (un montant global peut être saisi). Pour un calcul définitif : simulateur officiel sur impots.gouv.fr.</p>
+    <p>Outil personnel, pas un conseil fiscal. Ne sont pas modélisés : demi-part parent isolé ou invalidité, régime réel LMNP, régimes particuliers de la location nue (Pinel, Denormandie, Loc'Avantages…), plus-values et revenus du capital (PFU), CEHR/CDHR, détail des réductions et crédits (un montant global peut être saisi). Pour un calcul définitif : simulateur officiel sur impots.gouv.fr.</p>
   </div>
 </section>
+<!-- IMMOBILIER -->
+<section id="tab-immo" class="tab">
+  <div id="immoKpis" class="kpis"></div>
+  <div class="row-between">
+    <p class="muted">Location nue. Les montants de l'année <b class="yr"></b> alimentent le simulateur quand « Utiliser mes biens » y est coché.</p>
+    <button id="addProp" class="primary">➕ Ajouter un bien</button>
+  </div>
+  <div id="props"></div>
+</section>
+
+<!-- BUDGET -->
+<section id="tab-bud" class="tab">
+  <div id="budKpis" class="kpis"></div>
+  <div id="budAlerts"></div>
+  <div class="card">
+    <h2>Calendrier mensuel <span class="yr"></span></h2>
+    <div class="scroll"><table id="budTable" class="data"></table></div>
+    <p class="muted">Retenue sur salaires : montants saisis dans « Suivi prélèvements » quand ils existent (✔), sinon estimation (impôt hors revenus fonciers ÷ 12).
+      Acomptes : impôt et prélèvements sociaux attribuables aux revenus fonciers ÷ 12. En réalité, ils sont calculés sur les revenus d'il y a un ou deux ans et peuvent être trimestriels.
+      Taxe foncière : 10 prélèvements de janvier à octobre si elle est mensualisée, puis le solde.</p>
+  </div>
+  <div id="budBiens"></div>
+</section>
+
 <!-- MON COMPTE -->
 <section id="tab-me" class="tab">
   <div class="grid2">
@@ -246,5 +277,6 @@
 </main>
 </div>
 <script src="app.js"></script>
+<script src="immo.js"></script>
 </body>
 </html>

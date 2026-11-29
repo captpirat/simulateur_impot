@@ -10,7 +10,7 @@ from fastapi import Body, Depends, FastAPI, File, HTTPException, Request, Upload
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, db, engine, mailer, params, pas, updater
+from . import auth, db, engine, immo, mailer, params, pas, updater
 from .defaults import LABELS
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -31,6 +31,7 @@ DEFAULT_PROFILE = {
     "situation": "couple", "enfants": 0, "salaire1": 0, "salaire2": 0, "autres": 0,
     "foncier_regime": "micro", "loyers": 0, "charges": 0, "renov": False,
     "meuble_recettes": 0, "meuble_type": "longue", "credits": 0, "avance_credits": 0,
+    "foncier_auto": False, "interets": 0, "deficits_anterieurs": 0,
 }
 User = Depends(auth.require_user)
 Admin = Depends(auth.require_admin)
@@ -186,7 +187,9 @@ def me_password(request: Request, body: dict = Body(...), u=User):
 
 @app.get("/api/export")
 def export(u=User):
-    payload = {t: db.rows(f"SELECT * FROM {t} WHERE user_id=?", (u["id"],)) for t in db.PRIVATE_TABLES}
+    payload = {t: db.rows(f"SELECT * FROM {t} WHERE user_id=?", (u["id"],)) for t in db.EXPORT_TABLES}
+    payload["loan_rows"] = db.rows("SELECT lr.* FROM loan_rows lr JOIN loans l ON l.id=lr.loan_id WHERE l.user_id=?",
+                                   (u["id"],))
     payload["compte"] = auth.get_user(u["id"])
     return JSONResponse(payload, headers={
         "Content-Disposition": f"attachment; filename=impots-sauvegarde-{date.today()}.json"})
@@ -314,6 +317,17 @@ def _clean(body: dict) -> dict:
     return {k: body[k] for k in DEFAULT_PROFILE if k in body}
 
 
+def _effective(profile: dict, year: int, uid: int) -> dict:
+    """Si « utiliser mes biens » est coché, loyers/charges/intérêts viennent de l'onglet Immobilier."""
+    if not profile.get("foncier_auto"):
+        return profile
+    p, _ = params.resolve(year, uid)
+    t = immo.totals(uid, year, p["micro_foncier_taux"])
+    if not t["nb"]:
+        return profile
+    return {**profile, "loyers": t["loyers"], "charges": t["charges"], "interets": t["interets"]}
+
+
 @app.get("/api/profile/{year}")
 def get_profile(year: int, u=User):
     return _profile(year, u["id"])
@@ -329,7 +343,8 @@ def put_profile(year: int, body: dict = Body(...), u=User):
 @app.post("/api/simulate/{year}")
 def simulate(year: int, body: dict = Body(...), u=User):
     p, _ = params.resolve(year, u["id"])
-    return engine.calculer({**DEFAULT_PROFILE, **_clean(body)}, p)
+    eff = _effective({**DEFAULT_PROFILE, **_clean(body)}, year, u["id"])
+    return {**engine.calculer(eff, p), "entrees_effectives": {k: eff.get(k) for k in ("loyers", "charges", "interets")}}
 
 
 @app.get("/api/scenarios")
@@ -351,7 +366,8 @@ def save_scenarios(body: list = Body(...), u=User):
 # =========================================================== prélèvements
 @app.get("/api/pas/{year}")
 def pas_get(year: int, u=User):
-    return {"lines": pas.lines(year, u["id"]), "summary": pas.summary(year, _profile(year, u["id"]), u["id"]),
+    return {"lines": pas.lines(year, u["id"]),
+            "summary": pas.summary(year, _effective(_profile(year, u["id"]), year, u["id"]), u["id"]),
             "kinds": pas.KINDS}
 
 
@@ -403,6 +419,150 @@ def taux_neutre(year: int, base: float, u=User):
     p, _ = params.resolve(year, u["id"])
     return {"base": base, "taux": engine.taux_neutre(base, p["pas_grille_metropole"]),
             "grille_date": p.get("pas_grille_date")}
+
+
+# =========================================================== immobilier
+@app.get("/api/immo/{year}")
+def immo_get(year: int, u=User):
+    p, _ = params.resolve(year, u["id"])
+    t = immo.totals(u["id"], year, p["micro_foncier_taux"])
+    for b in t["biens"]:
+        b["prets"] = immo.list_loans(b["id"], u["id"])
+        b["bien"] = next(x for x in immo.list_properties(u["id"]) if x["id"] == b["id"])
+    return {**t, "charges_def": immo.CHARGES, "micro_taux": p["micro_foncier_taux"],
+            "micro_plafond": p["micro_foncier_plafond"]}
+
+
+@app.post("/api/immo/properties")
+def immo_add(body: dict = Body(...), u=User):
+    if len(immo.list_properties(u["id"])) >= 20:
+        raise HTTPException(400, "20 biens maximum.")
+    return immo.save_property(u["id"], body)
+
+
+@app.put("/api/immo/properties/{pid}")
+def immo_update(pid: int, body: dict = Body(...), u=User):
+    return immo.save_property(u["id"], body, pid)
+
+
+@app.delete("/api/immo/properties/{pid}")
+def immo_delete(pid: int, u=User):
+    immo.delete_property(u["id"], pid)
+    return {"ok": True}
+
+
+@app.put("/api/immo/properties/{pid}/year/{year}")
+def immo_year(pid: int, year: int, body: dict = Body(...), u=User):
+    return immo.save_year(pid, year, u["id"], body)
+
+
+def _preview(rows: list[dict], warnings: list[str], extra: dict | None = None) -> dict:
+    years: dict[int, dict] = {}
+    for r in rows:
+        y = years.setdefault(int(r["date"][:4]), {"year": int(r["date"][:4]), "capital": 0.0, "interets": 0.0,
+                                                  "assurance": 0.0, "echeances": 0})
+        y["capital"] += r["capital"]; y["interets"] += r["interets"]; y["assurance"] += r["assurance"]
+        y["echeances"] += 1
+    return {"rows": rows, "warnings": warnings, "par_annee": [years[k] for k in sorted(years)], **(extra or {})}
+
+
+@app.post("/api/immo/properties/{pid}/loans/parse")
+async def immo_parse(pid: int, request: Request, file: UploadFile = File(...), u=User):
+    immo._own(pid, u["id"])
+    data = await file.read()
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(413, "fichier trop volumineux")
+    premiere = request.query_params.get("premiere") or None
+    try:
+        r = immo.parse_amortization(file.filename or "", data, premiere)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        log.warning("Lecture du tableau impossible : %s", e)
+        raise HTTPException(400, "Fichier illisible (formats acceptés : Excel .xlsx, CSV, PDF).") from e
+    return _preview(r["rows"], r["warnings"], {"columns": r["columns"], "needs_start_date": r["needs_start_date"],
+                                               "filename": file.filename})
+
+
+@app.post("/api/immo/properties/{pid}/loans/generate")
+def immo_generate(pid: int, body: dict = Body(...), u=User):
+    immo._own(pid, u["id"])
+    rows = immo.generate_schedule(immo._f(body.get("capital")), immo._f(body.get("taux")),
+                                  int(immo._f(body.get("duree_mois"))), str(body.get("premiere") or ""),
+                                  immo._f(body.get("assurance_mensuelle")), int(immo._f(body.get("differe_mois"))))
+    return _preview(rows, [])
+
+
+@app.post("/api/immo/properties/{pid}/loans")
+def immo_save_loan(pid: int, body: dict = Body(...), u=User):
+    rows = body.get("rows") or []
+    if not isinstance(rows, list) or not 0 < len(rows) <= 1200:
+        raise HTTPException(400, "Tableau invalide.")
+    clean = []
+    for r in rows:
+        d = immo.parse_date(r.get("date"))
+        if not d:
+            raise HTTPException(400, "Date invalide dans le tableau.")
+        clean.append({"date": d.isoformat(), "capital": immo._f(r.get("capital")), "interets": immo._f(r.get("interets")),
+                      "assurance": immo._f(r.get("assurance")),
+                      "crd": None if r.get("crd") in (None, "") else immo._f(r.get("crd"))})
+    immo.save_loan(pid, u["id"], body.get("name") or "Prêt", body.get("source") or "fichier",
+                   body.get("filename") or "", clean)
+    return {"ok": True, "prets": immo.list_loans(pid, u["id"])}
+
+
+@app.delete("/api/immo/loans/{lid}")
+def immo_delete_loan(lid: int, u=User):
+    immo.delete_loan(lid, u["id"])
+    return {"ok": True}
+
+
+# =========================================================== budget mensuel consolidé
+@app.get("/api/budget/{year}")
+def budget(year: int, u=User):
+    uid = u["id"]
+    p, _ = params.resolve(year, uid)
+    prof = _effective(_profile(year, uid), year, uid)
+    avec = engine.calculer(prof, p)
+    sans = engine.calculer({**prof, "loyers": 0, "charges": 0, "interets": 0, "deficits_anterieurs": 0}, p)
+    ir_foncier = avec["impot_du"] - sans["impot_du"]          # impôt attribuable aux revenus fonciers
+    acompte_annuel = max(0.0, ir_foncier + avec["ps_foncier"])
+    t = immo.totals(uid, year, p["micro_foncier_taux"])
+
+    lines = pas.lines(year, uid)
+    reel_ret = {m: sum(l["amount"] for l in lines if l["month"] == m and l["kind"] == "retenue") for m in range(1, 13)}
+    reel_aco = {m: sum(l["amount"] for l in lines if l["month"] == m and l["kind"] == "acompte") for m in range(1, 13)}
+    has_ret = any(reel_ret.values())
+    has_aco = any(reel_aco.values())
+    est_ret = max(0.0, sans["impot_du"] - sans["credits"]) / 12 if sans["impot_du"] else 0.0
+
+    tf_mois = {m: 0.0 for m in range(1, 13)}
+    pret_mois = {m: 0.0 for m in range(1, 13)}
+    for b in t["biens"]:
+        for x in b["taxe_fonciere"]["mensualites"]:
+            tf_mois[x["month"]] += x["montant"]
+        for m, v in b["pret"]["par_mois"].items():
+            pret_mois[int(m)] += v
+    loyers_mois = t["loyers"] / 12
+
+    mois = []
+    for m in range(1, 13):
+        ret = reel_ret[m] if (has_ret and reel_ret[m]) else (0.0 if has_ret and m <= max(l["month"] for l in lines) else est_ret)
+        aco = reel_aco[m] if (has_aco and reel_aco[m]) else (0.0 if has_aco else acompte_annuel / 12)
+        fiscal = ret + aco + tf_mois[m]
+        mois.append({"month": m, "retenue": ret, "retenue_reelle": bool(has_ret and reel_ret[m]),
+                     "acompte": aco, "acompte_reel": bool(has_aco and reel_aco[m]),
+                     "taxe_fonciere": tf_mois[m], "total_fiscal": fiscal,
+                     "pret": pret_mois[m], "loyers": loyers_mois})
+    tot = {k: sum(x[k] for x in mois) for k in ("retenue", "acompte", "taxe_fonciere", "total_fiscal", "pret", "loyers")}
+    summ = pas.summary(year, prof, uid)
+    return {"year": year, "mois": mois, "totaux": tot,
+            "impot": {"total": avec["impot_final"], "salaires": sans["impot_du"], "foncier": ir_foncier,
+                      "ps_foncier": avec["ps_foncier"], "acompte_annuel": acompte_annuel},
+            "solde_septembre": summ["solde_estime"] if lines else None,
+            "biens": [{"name": b["name"], "taxe_fonciere": b["taxe_fonciere"], "tresorerie": b["tresorerie"],
+                       "loyers": b["loyers"]} for b in t["biens"]],
+            "foncier_auto": bool(prof.get("foncier_auto"))}
 
 
 @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])

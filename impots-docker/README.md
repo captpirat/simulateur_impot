@@ -114,8 +114,46 @@ Pour restaurer une sauvegarde : `docker compose down`, puis copie
 |---|---|
 | Simulateur | Le calcul détaillé du fichier Excel : abattement 10 %, foncier micro/réel et déficit, LMNP micro-BIC, quotient familial et son plafonnement, décote, prélèvements sociaux, TMI. En plus : seuil de recouvrement de 61 €, réductions et crédits d'impôt globaux, taux PAS théorique. |
 | Comparateur | 5 scénarios côte à côte, avec l'écart par rapport au premier. |
+| Immobilier | Biens en location nue : tableau d'amortissement, charges détaillées, taxe foncière, micro ou réel, trésorerie. |
+| Budget mensuel | Calendrier consolidé : retenues, acomptes fonciers, taxe foncière, prêts. |
 | Suivi prélèvements | Ce qui a été prélevé, la projection au 31/12, le solde estimé de septembre N+1 et le taux qui solderait l'année. |
 | Paramètres | Toutes les valeurs, avec leur source et leur date ; ajustement manuel possible ; bouton « Mettre à jour » ; journal. |
+
+### Immobilier (location nue)
+
+Un ou plusieurs biens par compte, avec pour chaque année :
+
+- **Tableau d'amortissement** : dépose le fichier de ta banque (Excel `.xlsx`,
+  CSV ou PDF texte). Les colonnes intérêts, assurance, capital, capital restant
+  dû et date (ou numéro d'échéance) sont repérées automatiquement, et un
+  aperçu année par année s'affiche avant l'enregistrement. Si le fichier n'est
+  pas lisible (PDF scanné, par exemple), saisis capital, taux, durée et date de
+  1re échéance : le tableau est calculé (mensualités constantes, différé possible).
+- **Charges détaillées au réel**, sur le modèle de la déclaration 2044 :
+  gestion (221), forfait de 20 € par local (222), assurance PNO (223),
+  travaux (224), taxe foncière hors ordures ménagères (227), copropriété
+  hors part récupérée (229), autres, intérêts, assurance emprunteur et frais
+  d'emprunt (250).
+- **Taxe foncière** : à partir du dernier avis, avec la part d'ordures
+  ménagères (TEOM) et une hausse annuelle estimée. Calendrier de
+  mensualisation (1/10 de l'année précédente de janvier à octobre, puis le
+  solde). Une case décide si elle entre dans les charges déductibles.
+- **Synthèse** : comparaison micro-foncier / réel et trésorerie de l'année
+  (cash-flow avant impôt, capital remboursé).
+
+Dans le simulateur, la case « Utiliser mes biens » reprend automatiquement
+les loyers, les charges et les intérêts de l'année. Le moteur applique la
+règle du déficit foncier : la part due aux intérêts d'emprunt ne s'impute
+que sur les revenus fonciers des années suivantes, et le reste sur le revenu
+global dans la limite de 10 700 €. Les déficits des années précédentes peuvent
+aussi être saisis.
+
+### Budget mensuel
+
+Vue consolidée mois par mois : retenue sur salaires (réelle si saisie, sinon
+estimée), acomptes sur revenus fonciers (impôt et prélèvements sociaux),
+taxe foncière mensualisée, mensualités de prêt et loyers, avec les totaux de
+l'année.
 
 ### Mises à jour officielles (automatiques, toutes les 24 h)
 

@@ -51,9 +51,28 @@ CREATE TABLE IF NOT EXISTS pas_lines (
   year INTEGER, month INTEGER, declarant TEXT, kind TEXT, base REAL, amount REAL, rate REAL,
   origin TEXT, note TEXT, created_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_pas_user_year ON pas_lines(user_id, year);
+
+CREATE TABLE IF NOT EXISTS properties (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  data TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS property_years (
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  year INTEGER, data TEXT, PRIMARY KEY(property_id, year));
+CREATE TABLE IF NOT EXISTS loans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT, source TEXT, filename TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS loan_rows (
+  loan_id INTEGER NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
+  date TEXT, capital REAL, interets REAL, assurance REAL, crd REAL);
+CREATE INDEX IF NOT EXISTS idx_loan_rows ON loan_rows(loan_id, date);
 """
 
 PRIVATE_TABLES = ("profiles", "scenarios", "pas_lines", "overrides")
+EXPORT_TABLES = PRIVATE_TABLES + ("properties", "property_years", "loans")
 
 
 def now() -> str:

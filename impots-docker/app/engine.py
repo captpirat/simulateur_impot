@@ -67,10 +67,26 @@ def calculer(inp: dict, p: dict) -> dict:
     reel = inp.get("foncier_regime") == "reel" or loyers > p["micro_foncier_plafond"]
     if loyers > p["micro_foncier_plafond"] and inp.get("foncier_regime") != "reel":
         alertes.append("Loyers > seuil micro-foncier : régime réel appliqué automatiquement.")
+    # [+] « charges » inclut les intérêts d'emprunt ; « interets » en précise la part.
+    interets = min(_f(inp.get("interets")), charges) if reel else 0.0
     foncier_avant = (loyers - charges) if reel else loyers * (1 - p["micro_foncier_taux"])
     plafond_def = p["deficit_foncier_plafond_majore"] if inp.get("renov") else p["deficit_foncier_plafond"]
-    foncier = -min(-foncier_avant, plafond_def) if foncier_avant < 0 else foncier_avant
-    deficit_reporte = max(0.0, -foncier_avant - plafond_def) if foncier_avant < 0 else 0.0
+    deficit_interets = 0.0
+    if foncier_avant < 0:
+        # La part du déficit due aux intérêts (intérêts > loyers) ne s'impute que
+        # sur les revenus fonciers des 10 années suivantes (art. 156-I-3° CGI).
+        deficit = -foncier_avant
+        deficit_interets = min(deficit, max(0.0, interets - loyers))
+        imputable = min(deficit - deficit_interets, plafond_def)
+        foncier = -imputable
+        deficit_reporte = deficit - imputable
+    else:
+        foncier = foncier_avant
+        deficit_reporte = 0.0
+    # [+] Déficits fonciers antérieurs reportés : imputables sur le revenu foncier positif
+    def_ant = _f(inp.get("deficits_anterieurs"))
+    deficit_ant_impute = min(def_ant, foncier) if foncier > 0 else 0.0
+    foncier -= deficit_ant_impute
 
     # Meublé (micro-BIC)
     if inp.get("meuble_type", "longue") == "longue":
@@ -113,7 +129,7 @@ def calculer(inp: dict, p: dict) -> dict:
     impot_final = impot_du - credits  # [+] négatif = remboursement
 
     # Prélèvements sociaux
-    ps_f = p["ps_foncier"] * max(0.0, foncier_avant)
+    ps_f = p["ps_foncier"] * max(0.0, foncier_avant - deficit_ant_impute)
     ps_m = p["ps_lmnp"] * max(0.0, bic)
     ps = ps_f + ps_m
 
@@ -127,6 +143,7 @@ def calculer(inp: dict, p: dict) -> dict:
         "rni_salaires": rni_sal, "foncier_avant_plafond": foncier_avant,
         "foncier_regime_applique": "reel" if reel else "micro",
         "plafond_deficit": plafond_def, "foncier": foncier, "deficit_reporte": deficit_reporte,
+        "deficit_interets": deficit_interets, "deficit_anterieur_impute": deficit_ant_impute,
         "bic": bic, "rni": rni, "quotient": qf, "tranches": detail,
         "impot_1part": imp_1part, "brut_qf": brut_qf, "qf_base": rni / p_base,
         "impot_base": imp_base, "avantage_qf": avantage, "plafond_avantage": plafond_av,

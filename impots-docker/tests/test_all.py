@@ -152,3 +152,21 @@ def test_update_openfisca_real_files(monkeypatch):
     assert v24["bareme"][1] == [11497, 0.11] and v24["abat10_min"] == 504
     _, m26 = params.resolve(2026)
     assert m26["bareme"]["provisional"] and m26["decote_constante_celib"]["provisional"]
+
+
+def test_deficit_part_interets_non_imputable_sur_revenu_global():
+    # loyers 6 000, intérêts 8 000, autres charges 3 000 -> déficit 5 000
+    # dont 2 000 dus aux intérêts (report foncier uniquement), 3 000 imputables
+    r = engine.calculer({"situation": "seul", "salaire1": 40000, "foncier_regime": "reel",
+                         "loyers": 6000, "charges": 11000, "interets": 8000}, P)
+    assert r["foncier"] == -3000 and r["deficit_interets"] == 2000 and r["deficit_reporte"] == 2000
+    # sans intérêts précisés : ancien comportement (tout imputable)
+    r2 = engine.calculer({"situation": "seul", "salaire1": 40000, "foncier_regime": "reel",
+                          "loyers": 6000, "charges": 11000}, P)
+    assert r2["foncier"] == -5000
+
+
+def test_deficits_anterieurs():
+    r = engine.calculer({"situation": "seul", "salaire1": 30000, "foncier_regime": "reel",
+                         "loyers": 10000, "charges": 4000, "deficits_anterieurs": 2500}, P)
+    assert r["foncier"] == 3500 and round(r["ps_foncier"], 2) == round(0.172 * 3500, 2)

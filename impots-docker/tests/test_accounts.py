@@ -263,3 +263,61 @@ def test_legacy_single_user_data_is_claimed_by_first_admin(env):
         setup_admin(c)
         assert c.get("/api/profile/2026").json()["salaire1"] == 42000
         assert c.get("/api/pas/2026").json()["lines"][0]["amount"] == 210
+
+
+# ---------------------------------------------------------------- immobilier
+def test_immo_flow_isolation_and_simulation(env):
+    smtp, _ = env
+    with client() as papa:
+        setup_admin(papa)
+        b = papa.post("/api/immo/properties", headers=H, json={"name": "Studio", "tf_annee": 2025,
+                                                                "tf_montant": 900, "tf_teom": 100}).json()
+        pid = b["id"]
+        papa.put(f"/api/immo/properties/{pid}/year/2026", headers=H,
+                 json={"loyers": 7200, "copro": 1200, "copro_recup": 400, "travaux": 500, "assurance_pno": 120})
+        gen = papa.post(f"/api/immo/properties/{pid}/loans/generate", headers=H,
+                        json={"capital": 120000, "taux": 3.5, "duree_mois": 240, "premiere": "2025-01-15",
+                              "assurance_mensuelle": 15}).json()
+        assert len(gen["rows"]) == 240
+        assert papa.post(f"/api/immo/properties/{pid}/loans", headers=H,
+                         json={"name": "Prêt", "source": "manuel", "rows": gen["rows"]}).status_code == 200
+        d = papa.get("/api/immo/2026").json()
+        bien = d["biens"][0]
+        lig = {l["key"]: l["montant"] for l in bien["charges_lignes"]}
+        i26 = sum(r["interets"] for r in gen["rows"] if r["date"].startswith("2026"))
+        assert round(lig["interets"], 2) == round(i26, 2) and lig["assurance_emprunteur"] == 180
+        assert lig["copro"] == 800 and lig["forfait"] == 20 and lig["taxe_fonciere"] == 800
+        assert round(bien["charges"], 2) == round(sum(lig.values()), 2)
+
+        # simulateur : « utiliser mes biens »
+        r = papa.post("/api/simulate/2026", headers=H, json={"salaire1": 40000, "situation": "seul",
+                                                             "foncier_regime": "reel", "foncier_auto": True}).json()
+        assert r["entrees_effectives"]["loyers"] == 7200
+        assert round(r["foncier_avant_plafond"], 2) == round(7200 - bien["charges"], 2)
+
+        # budget mensuel : taxe foncière mensualisée (1/10 de 900 de janvier à octobre)
+        papa.put("/api/profile/2026", headers=H, json={"salaire1": 40000, "situation": "seul",
+                                                       "foncier_regime": "reel", "foncier_auto": True})
+        bud = papa.get("/api/budget/2026").json()
+        assert bud["mois"][0]["taxe_fonciere"] == 90 and bud["mois"][0]["pret"] > 0
+        assert round(bud["totaux"]["taxe_fonciere"], 2) == 900
+
+        # isolation : Léa ne voit ni ne touche le bien de Papa
+        lea, _ = accept(invite(papa, "lea@famille.test", "Léa", smtp))
+        assert lea.get("/api/immo/2026").json()["nb"] == 0
+        assert lea.put(f"/api/immo/properties/{pid}", headers=H, json={"name": "x"}).status_code == 404
+        assert lea.put(f"/api/immo/properties/{pid}/year/2026", headers=H, json={"loyers": 1}).status_code == 404
+        assert lea.post(f"/api/immo/properties/{pid}/loans", headers=H,
+                        json={"rows": gen["rows"][:2]}).status_code == 404
+        loan_id = papa.get("/api/immo/2026").json()["biens"][0]["prets"][0]["id"]
+        assert lea.delete(f"/api/immo/loans/{loan_id}", headers=H).status_code == 404
+        assert lea.delete(f"/api/immo/properties/{pid}", headers=H).status_code == 404
+        assert papa.get("/api/immo/2026").json()["nb"] == 1
+
+        # export : les biens et le tableau sont inclus pour Papa
+        exp = papa.get("/api/export").json()
+        assert len(exp["properties"]) == 1 and len(exp["loan_rows"]) == 240
+
+        # suppression du bien : prêts et lignes partent avec
+        assert papa.delete(f"/api/immo/properties/{pid}", headers=H).status_code == 200
+        assert papa.get("/api/export").json()["loan_rows"] == []

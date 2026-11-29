@@ -17,7 +17,7 @@ async function api(path, opts = {}) {
 const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 const state = { year: null, profile: null, scenarios: [] };
-const FIELDS = ["situation", "enfants", "salaire1", "salaire2", "autres", "foncier_regime", "loyers", "charges", "renov", "meuble_recettes", "meuble_type", "credits", "avance_credits"];
+const FIELDS = ["situation", "enfants", "salaire1", "salaire2", "autres", "foncier_auto", "foncier_regime", "loyers", "charges", "interets", "deficits_anterieurs", "renov", "meuble_recettes", "meuble_type", "credits", "avance_credits"];
 
 // ------------------------------------------------------------ onglets
 $$(".tabs button").forEach(b => b.addEventListener("click", () => {
@@ -29,6 +29,8 @@ $$(".tabs button").forEach(b => b.addEventListener("click", () => {
 function refreshTab(t) {
   if (t === "me") loadMe();
   if (t === "adm") loadAdmin();
+  if (t === "immo" && state.year) loadImmo();
+  if (t === "bud" && state.year) loadBudget();
   if (!state.year) return;
   if (t === "pas") loadPas();
   if (t === "par") loadParams();
@@ -65,7 +67,15 @@ $("#saveProfile").addEventListener("click", async () => {
 });
 
 function line(label, v, cls = "") { return `<tr class="${cls}"><td>${label}</td><td class="num">${v}</td></tr>`; }
+function syncFoncierAuto(r) {
+  const auto = simForm.elements.foncier_auto.checked;
+  ["loyers", "charges", "interets"].forEach(k => {
+    const el = simForm.elements[k]; el.disabled = auto;
+    if (auto && r && r.entrees_effectives) el.value = Math.round(r.entrees_effectives[k] || 0);
+  });
+}
 function renderSim(r) {
+  syncFoncierAuto(r);
   const alerts = r.alertes.map(a => `<div class="alert">${esc(a)}</div>`).join("");
   const tr = r.tranches.map(t => `<tr><td>${pct(t.taux, 0)} (${eur(t.de)} – ${t.a ? eur(t.a) : "au-delà"})</td><td class="num">${eur(t.base)}</td><td class="num">${eur(t.impot, 2)}</td></tr>`).join("");
   $("#simOut").innerHTML = `
@@ -84,7 +94,9 @@ function renderSim(r) {
       ${line("Revenu net imposable – salaires et autres", eur(r.rni_salaires))}
       ${line(`Foncier net avant plafond (${r.foncier_regime_applique === "reel" ? "réel" : "micro"})`, eur(r.foncier_avant_plafond), "sub")}
       ${line("Revenu foncier retenu", eur(r.foncier))}
+      ${r.deficit_interets ? line("dont déficit dû aux intérêts (reportable sur les revenus fonciers seulement)", eur(r.deficit_interets), "sub") : ""}
       ${r.deficit_reporte ? line("Déficit reportable sur 10 ans", eur(r.deficit_reporte), "sub") : ""}
+      ${r.deficit_anterieur_impute ? line("Déficits antérieurs imputés", "− " + eur(r.deficit_anterieur_impute), "sub") : ""}
       ${line("Location meublée (micro-BIC)", eur(r.bic))}
       ${line("Revenu net imposable global", eur(r.rni), "total")}
       ${line("Quotient familial", eur(r.quotient))}
