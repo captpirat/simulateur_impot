@@ -58,6 +58,7 @@ const simForm = $("#simForm");
 const runSim = debounce(async () => {
   const r = await api(`/api/simulate/${state.year}`, { method: "POST", body: readForm(simForm) });
   renderSim(r);
+  updateCompare(r);
 });
 simForm.addEventListener("input", runSim);
 $("#saveProfile").addEventListener("click", async () => {
@@ -314,13 +315,72 @@ $("#updateNow").addEventListener("click", async e => {
 async function checkProv() {
   const d = await api(`/api/params/${state.year}`);
   $("#provBadge").hidden = !d.provisional;
+  $("#provBox").hidden = !d.provisional;
+  const it = d.items.find(i => i.key === "indexation_provisoire_pct");
+  if (it && document.activeElement !== $("#indexPct")) $("#indexPct").value = it.value || 0;
 }
+// ------------------------------------------------------------ année en cours / N+1
+function markSeg() {
+  $$(".seg button").forEach(b => b.classList.toggle("active", +state[b.dataset.yr] === state.year));
+}
+$$(".seg button").forEach(b => b.addEventListener("click", () => {
+  const y = state[b.dataset.yr]; $("#year").value = y;
+  try { localStorage.setItem("year", y); } catch { }
+  setYear(y);
+}));
+$("#indexPct").addEventListener("change", async e => {
+  const v = parseFloat(e.target.value);
+  await api(`/api/params/${state.year}/indexation_provisoire_pct`, { method: "PUT", body: { value: isNaN(v) ? null : v } });
+  runSim(); checkProv();
+});
+$("#prepForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target.elements, out = e.target.querySelector(".msg");
+  const body = { source: state.cur, salaires_pct: parseFloat(f.salaires_pct.value) || 0,
+    loyers_pct: parseFloat(f.loyers_pct.value) || 0, copier_travaux: f.copier_travaux.checked };
+  const go = async overwrite => api(`/api/prepare/${state.next}`, { method: "POST", body: { ...body, overwrite } });
+  try {
+    let r;
+    try { r = await go(false); }
+    catch (err) {
+      if (!/existe déjà/.test(err.message) || !confirm(err.message + "\n\nRemplacer la simulation " + state.next + " ?")) throw err;
+      r = await go(true);
+    }
+    $("#year").value = state.next; await setYear(state.next);
+    out.innerHTML = box("ok-box", "✔ " + r.done.map(esc).join("<br>✔ "));
+  } catch (err) { out.innerHTML = box("alert", esc(err.message)); }
+});
+const CMP_YEARS = [
+  ["rni", "Revenu net imposable", v => eur(v)], ["foncier", "dont revenus fonciers retenus", v => eur(v)],
+  ["parts", "Nombre de parts", v => v], ["impot_du", "Impôt sur le revenu net", v => eur(v)],
+  ["ps_total", "Prélèvements sociaux", v => eur(v)], ["total", "Total impôt + prélèvements sociaux", v => eur(v)],
+  ["tmi", "Taux marginal (TMI)", v => pct(v, 0)], ["taux_moyen", "Taux moyen", v => pct(v)],
+  ["taux_pas_theorique", "Taux de prélèvement théorique", v => pct(v)]];
+const updateCompare = debounce(async live => {
+  if (!state.cur || !state.next) return;
+  const d = await api(`/api/compare/${state.cur}/${state.next}`);
+  if (live && d[state.year]) d[state.year] = { ...d[state.year], ...live, saved: true };
+  const a = d[state.cur], b = d[state.next];
+  const rows = CMP_YEARS.map(([k, label, f]) => {
+    const diff = typeof a[k] === "number" && typeof b[k] === "number" ? b[k] - a[k] : null;
+    const money = ["rni", "foncier", "impot_du", "ps_total", "total"].includes(k);
+    const cls = diff && ["impot_du", "ps_total", "total"].includes(k) ? (diff > 0 ? "bad" : "good") : "";
+    return `<tr><td>${label}</td><td class="num">${f(a[k])}</td><td class="num">${f(b[k])}</td>
+      <td class="num ${cls}">${diff == null || Math.abs(diff) < 0.0005 ? "–" : (diff > 0 ? "+" : "") + (money ? eur(diff) : k === "parts" ? diff : (diff * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " pt")}</td></tr>`;
+  }).join("");
+  const warn = !b.saved ? `<div class="alert">Pas encore de simulation ${state.next} enregistrée : utilise « Préparer ${state.next} à partir de ${state.cur} » ci-dessus.</div>` : "";
+  $("#cmpYears").innerHTML = `<details class="card" ${(() => { try { return localStorage.getItem("cmpClosed"); } catch { return null; } })() ? "" : "open"} id="cmpDetails"><summary><b>Comparaison ${state.cur} → ${state.next}</b>
+    <span class="muted"> · total ${eur(a.total)} → ${eur(b.total)} (${b.total - a.total >= 0 ? "+" : ""}${eur(b.total - a.total)}, soit ${b.total - a.total >= 0 ? "+" : ""}${eur((b.total - a.total) / 12)} / mois)</span></summary>
+    ${warn}<div class="scroll"><table class="data"><tr><th></th><th class="num">${state.cur}${a.provisional ? ' <span class="badge warn">provisoire</span>' : ""}</th><th class="num">${state.next}${b.provisional ? ' <span class="badge warn">provisoire</span>' : ""}</th><th class="num">Écart</th></tr>${rows}</table></div>
+    <p class="muted">${b.provisional ? `Barème ${state.next} estimé : dernier barème connu${b.indexation ? ` + ${b.indexation} %/an` : " sans indexation"}. ` : ""}La colonne de l'année affichée suit ta saisie en direct ; l'autre utilise la situation enregistrée.</p></details>`;
+  $("#cmpDetails").addEventListener("toggle", e => { try { e.target.open ? localStorage.removeItem("cmpClosed") : localStorage.setItem("cmpClosed", "1"); } catch { } });
+}, 400);
 async function setYear(y) {
   state.year = +y; state.scenarios = [];
   $$(".yr").forEach(e => e.textContent = y);
   state.profile = await api(`/api/profile/${y}`);
   fillForm(simForm, state.profile);
-  runSim(); checkProv();
+  runSim(); checkProv(); markSeg();
   const t = $(".tabs button.active").dataset.tab; refreshTab(t);
 }
 // ------------------------------------------------------------ comptes
@@ -423,7 +483,9 @@ async function startApp(user) {
   started = true;
   const y = await api("/api/years");
   const sel = $("#year");
-  sel.innerHTML = y.years.map(v => `<option value="${v}">${v} (décl. ${v + 1})</option>`).join("");
+  state.cur = y.current; state.next = y.next;
+  $$(".ycur").forEach(e => e.textContent = y.current); $$(".ynext").forEach(e => e.textContent = y.next);
+  sel.innerHTML = y.years.map(v => `<option value="${v}">${v} (décl. ${v + 1})${v === y.current ? " · en cours" : v === y.next ? " · anticipation" : ""}</option>`).join("");
   let start = y.current; try { start = +localStorage.getItem("year") || y.current; } catch { }
   if (!y.years.includes(start)) start = y.current;
   sel.value = start;

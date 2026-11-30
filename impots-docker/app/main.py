@@ -274,11 +274,9 @@ def admin_delete(uid: int, a=Admin):
 # =========================================================== paramètres
 @app.get("/api/years")
 def years(u=User):
-    ys = params.years()
     cur = date.today().year
-    if cur not in ys:
-        ys.append(cur)
-    return {"years": sorted(ys), "current": cur, "last_update": db.get_setting("last_update")}
+    ys = sorted(set(params.years()) | {cur, cur + 1})
+    return {"years": ys, "current": cur, "next": cur + 1, "last_update": db.get_setting("last_update")}
 
 
 @app.get("/api/params/{year}")
@@ -419,6 +417,70 @@ def taux_neutre(year: int, base: float, u=User):
     p, _ = params.resolve(year, u["id"])
     return {"base": base, "taux": engine.taux_neutre(base, p["pas_grille_metropole"]),
             "grille_date": p.get("pas_grille_date")}
+
+
+# =========================================================== préparer l'année suivante
+@app.post("/api/prepare/{year}")
+def prepare_year(year: int, body: dict = Body(...), u=User):
+    """Prépare la simulation de « year » à partir de celle de « source » (par défaut year-1)."""
+    uid = u["id"]
+    src = int(body.get("source") or year - 1)
+    if src == year:
+        raise HTTPException(400, "Choisis une année source différente.")
+    sal = 1 + immo._f(body.get("salaires_pct")) / 100
+    loy = 1 + immo._f(body.get("loyers_pct")) / 100
+    overwrite = bool(body.get("overwrite"))
+    has_target = bool(db.rows("SELECT 1 FROM profiles WHERE user_id=? AND year=?", (uid, year)))
+    target_years = db.rows("SELECT COUNT(*) n FROM property_years WHERE user_id=? AND year=?", (uid, year))[0]["n"]
+    if (has_target or target_years) and not overwrite:
+        raise HTTPException(409, f"Une simulation {year} existe déjà : confirme pour la remplacer.")
+    done = []
+    # 1. situation
+    prof = _profile(src, uid)
+    p_src, _ = params.resolve(src, uid)
+    sim = engine.calculer(_effective(prof, src, uid), p_src)
+    new = dict(prof)
+    for k in ("salaire1", "salaire2", "autres"):
+        new[k] = round(immo._f(prof.get(k)) * sal)
+    for k in ("loyers", "meuble_recettes"):
+        new[k] = round(immo._f(prof.get(k)) * loy)
+    # déficits fonciers non utilisés : ceux de l'année source + reliquat des antérieurs
+    new["deficits_anterieurs"] = round(sim["deficit_reporte"] + max(
+        0.0, immo._f(prof.get("deficits_anterieurs")) - sim["deficit_anterieur_impute"]))
+    new["avance_credits"] = 0
+    db.execute("INSERT OR REPLACE INTO profiles(user_id,year,data) VALUES(?,?,?)", (uid, year, json.dumps(new)))
+    def _pc(x):
+        return f"{(x - 1) * 100:+.1f} %".replace(".", ",").replace(",0 %", " %")
+    done.append(f"situation {src} recopiée (salaires {_pc(sal)}, loyers {_pc(loy)})")
+    if new["deficits_anterieurs"]:
+        done.append(f"{new['deficits_anterieurs']:.0f} € de déficit foncier reporté")
+    # 2. biens : loyers et charges récurrentes
+    n = 0
+    for b in immo.list_properties(uid):
+        y = immo.get_year(b["id"], src, uid)
+        if not any(y.values()):
+            continue
+        ny = {**y, "loyers": round(y["loyers"] * loy, 2), "frais_emprunt": 0.0}
+        if not body.get("copier_travaux"):
+            ny["travaux"] = 0.0
+        immo.save_year(b["id"], year, uid, ny)
+        n += 1
+    if n:
+        done.append(f"loyers et charges de {n} bien(s) repris" + ("" if body.get("copier_travaux") else " (hors travaux)"))
+    return {"ok": True, "done": done, "profile": _profile(year, uid)}
+
+
+@app.get("/api/compare/{y1}/{y2}")
+def compare_years(y1: int, y2: int, u=User):
+    out = {}
+    for y in (y1, y2):
+        p, meta = params.resolve(y, u["id"])
+        eff = _effective(_profile(y, u["id"]), y, u["id"])
+        r = engine.calculer(eff, p)
+        out[str(y)] = {**r, "provisional": bool(meta["bareme"].get("provisional")),
+                       "indexation": p.get("indexation_provisoire_pct", 0),
+                       "saved": bool(db.rows("SELECT 1 FROM profiles WHERE user_id=? AND year=?", (u["id"], y)))}
+    return out
 
 
 # =========================================================== immobilier

@@ -148,6 +148,25 @@ que sur les revenus fonciers des années suivantes, et le reste sur le revenu
 global dans la limite de 10 700 €. Les déficits des années précédentes peuvent
 aussi être saisis.
 
+### Année en cours et anticipation (N+1)
+
+En haut du simulateur, deux boutons permettent de passer de l'année en cours
+(par exemple 2026) à l'année suivante (2027), avec un tableau comparatif des
+deux années : revenu imposable, impôt, prélèvements sociaux, taux et écart
+mensuel.
+
+- **« Préparer 2027 à partir de 2026 »** recopie ta situation, avec une
+  évolution des salaires et des loyers en %. Le déficit foncier non utilisé
+  est reporté. Les loyers et charges de tes biens sont repris, hors travaux
+  (sauf si tu le demandes) et hors frais d'emprunt. Les intérêts de 2027
+  viennent du tableau d'amortissement, et la taxe foncière est estimée.
+- **Barème provisoire** : tant que la loi de finances n'est pas votée, l'année
+  repart du dernier barème connu. Tu peux y appliquer une **indexation
+  estimée** (en %/an) sur les tranches, la décote, le plafond du quotient
+  familial, l'abattement de 10 % et la grille du taux neutre. Ce réglage est
+  propre à ton compte. Les vraies valeurs remplacent l'estimation dès
+  qu'OpenFisca les publie.
+
 ### Budget mensuel
 
 Vue consolidée mois par mois : retenue sur salaires (réelle si saisie, sinon

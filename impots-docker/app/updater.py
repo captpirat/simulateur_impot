@@ -108,7 +108,7 @@ def _store(year: int, key: str, value, source: str, source_date, provisional: bo
 
 def update_openfisca(client: httpx.Client) -> list[str]:
     cur = date.today().year
-    years = list(range(2024, cur + 1))
+    years = list(range(2024, cur + 2))  # jusqu'à l'année prochaine (anticipation)
     changes = []
     for key, (path, indexed) in OPENFISCA_MAP.items():
         r = client.get(OPENFISCA_BASE + path)

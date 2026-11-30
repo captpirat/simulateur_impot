@@ -321,3 +321,50 @@ def test_immo_flow_isolation_and_simulation(env):
         # suppression du bien : prêts et lignes partent avec
         assert papa.delete(f"/api/immo/properties/{pid}", headers=H).status_code == 200
         assert papa.get("/api/export").json()["loan_rows"] == []
+
+
+# ---------------------------------------------------------------- année N+1
+def test_years_and_prepare_next_year(env):
+    from datetime import date
+    cur = date.today().year
+    with client() as c:
+        setup_admin(c)
+        y = c.get("/api/years").json()
+        assert y["current"] == cur and y["next"] == cur + 1 and cur + 1 in y["years"]
+        # situation N avec un déficit foncier dont une part ne s'impute pas (intérêts)
+        c.put(f"/api/profile/{cur}", headers=H, json={"situation": "seul", "salaire1": 40000,
+              "foncier_regime": "reel", "loyers": 6000, "charges": 11000, "interets": 8000})
+        b = c.post("/api/immo/properties", headers=H, json={"name": "T2"}).json()
+        c.put(f"/api/immo/properties/{b['id']}/year/{cur}", headers=H,
+              json={"loyers": 6000, "travaux": 3000, "copro": 900, "frais_emprunt": 800})
+        r = c.post(f"/api/prepare/{cur + 1}", headers=H,
+                   json={"source": cur, "salaires_pct": 2.5, "loyers_pct": 1}).json()
+        p = c.get(f"/api/profile/{cur + 1}").json()
+        assert p["salaire1"] == 41000 and p["loyers"] == 6060
+        assert p["deficits_anterieurs"] == 2000  # part due aux intérêts, reportée
+        yr = c.get(f"/api/immo/{cur + 1}").json()["biens"][0]["saisie"]
+        assert yr["loyers"] == 6060 and yr["copro"] == 900 and yr["travaux"] == 0 and yr["frais_emprunt"] == 0
+        # deuxième préparation : confirmation demandée
+        assert c.post(f"/api/prepare/{cur + 1}", headers=H, json={"source": cur}).status_code == 409
+        assert c.post(f"/api/prepare/{cur + 1}", headers=H,
+                      json={"source": cur, "overwrite": True, "copier_travaux": True}).status_code == 200
+        assert c.get(f"/api/immo/{cur + 1}").json()["biens"][0]["saisie"]["travaux"] == 3000
+
+        # comparaison N / N+1 et indexation estimée du barème provisoire
+        cmp0 = c.get(f"/api/compare/{cur}/{cur + 1}").json()
+        assert cmp0[str(cur + 1)]["provisional"] and cmp0[str(cur + 1)]["saved"]
+        c.put(f"/api/params/{cur + 1}/indexation_provisoire_pct", headers=H, json={"value": 2})
+        par = {i["key"]: i for i in c.get(f"/api/params/{cur + 1}").json()["items"]}
+        assert par["bareme"]["value"][1][0] > 11600 and "indexation estimée 2" in par["bareme"]["source"]
+        cmp1 = c.get(f"/api/compare/{cur}/{cur + 1}").json()
+        assert cmp1[str(cur + 1)]["impot_du"] < cmp0[str(cur + 1)]["impot_du"]  # barème relevé -> impôt plus bas
+        # l'indexation de l'un ne touche pas les autres comptes
+        from app import params as P
+        autre = db_insert_user("autre@famille.test")
+        assert P.resolve(cur + 1, autre)[0]["bareme"][1][0] == P.resolve(cur + 1)[0]["bareme"][1][0]
+        assert P.resolve(cur + 1, autre)[0]["bareme"][1][0] < par["bareme"]["value"][1][0]
+
+
+def db_insert_user(email):
+    from app import db
+    return db.execute("INSERT INTO users(email,name) VALUES(?,?)", (email, email))

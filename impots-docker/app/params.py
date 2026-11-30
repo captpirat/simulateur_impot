@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from . import db
-from .defaults import DEFAULTS, LABELS
+from .defaults import BAREME_YEAR, DEFAULTS, INDEXED, LABELS
 
 
 def years() -> list[int]:
@@ -25,17 +25,46 @@ def resolve(year: int, user_id: int | None = None) -> tuple[dict, dict]:
     Les ajustements manuels sont propres à chaque compte."""
     values = _base_defaults(year)
     meta = {k: {"source": "défaut embarqué (Excel juillet 2026)", "source_date": None,
-                "provisional": year not in DEFAULTS} for k in values}
+                "provisional": False} for k in values}
     for r in db.rows("SELECT * FROM fetched_params WHERE year=?", (year,)):
         values[r["key"]] = json.loads(r["value"])
         meta[r["key"]] = {"source": r["source"], "source_date": r["source_date"],
                           "provisional": bool(r["provisional"]), "fetched_at": r["fetched_at"]}
-    for r in (db.rows("SELECT * FROM overrides WHERE year=? AND user_id=?", (year, user_id))
-              if user_id is not None else []):
+    overrides = (db.rows("SELECT * FROM overrides WHERE year=? AND user_id=?", (year, user_id))
+                 if user_id is not None else [])
+    _index_provisional(year, values, meta, overrides)
+    for r in overrides:
         values[r["key"]] = json.loads(r["value"])
         meta[r["key"]] = {**meta.get(r["key"], {}), "source": "ajustement manuel",
                           "provisional": False}
     return values, meta
+
+
+def _index_provisional(year: int, values: dict, meta: dict, overrides: list[dict]):
+    """Barème pas encore voté pour cette année : on part du dernier connu et on applique
+    l'indexation estimée (par défaut 0 %), une fois par année d'écart."""
+    pct = values.get("indexation_provisoire_pct", 0.0) or 0.0
+    for r in overrides:
+        if r["key"] == "indexation_provisoire_pct":
+            pct = float(json.loads(r["value"]) or 0)
+    src = meta["bareme"].get("source_date")
+    steps = year - (int(src[:4]) if src else BAREME_YEAR)
+    label = f" + indexation estimée {pct:g} %/an" if pct else ""
+    if steps > 0:
+        k = (1 + pct / 100) ** steps
+        values["bareme"] = [[round(s * k) if s else 0, t] for s, t in values["bareme"]]
+        for key in ("bareme",) + INDEXED:
+            if pct and key != "bareme":
+                values[key] = round(values[key] * k)
+            meta[key] = {**meta.get(key, {}), "provisional": True, "source": meta[key]["source"] + label}
+    gd = values.get("pas_grille_date")
+    gsteps = year - int(gd[:4]) if gd else 0
+    if gsteps > 0:
+        k = (1 + pct / 100) ** gsteps
+        values["pas_grille_metropole"] = [[None if b is None else round(b * k), t]
+                                          for b, t in values["pas_grille_metropole"]]
+        for key in ("pas_grille_metropole", "pas_grille_date"):
+            meta[key] = {**meta.get(key, {}), "provisional": True, "source": meta[key]["source"] + label}
 
 
 def describe(year: int, user_id: int) -> dict:

@@ -107,3 +107,19 @@ h3:first-child { margin-top: 0; }
 .prop .form.compact label { margin-bottom: .45rem; }
 .prop details { margin: .5rem 0; } .prop summary { cursor: pointer; color: var(--accent); }
 .form input:disabled { opacity: .7; }
+
+.yearswitch { display: flex; gap: 1.2rem; align-items: flex-start; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; flex: 0 0 auto; }
+.seg button { border: 0; border-radius: 0; background: var(--surface-2); padding: .55rem 1.1rem; display: flex; flex-direction: column; align-items: center; line-height: 1.2; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button b { font-size: 1.05rem; } .seg button small { color: var(--muted); font-size: .75rem; }
+.seg button.active { background: var(--accent); color: var(--accent-ink); }
+.seg button.active small { color: var(--accent-ink); opacity: .85; }
+.yearside { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
+.provbox { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; background: var(--warn-bg); color: var(--warn-ink); border-radius: 10px; padding: .5rem .8rem; font-size: .9rem; }
+.provbox label { display: inline-flex; align-items: center; gap: .4rem; }
+.provbox input { width: 5.5rem; padding: .3rem .4rem; }
+#prepBox summary, #cmpYears summary { cursor: pointer; }
+#prepBox summary { color: var(--accent); }
+#prepForm { margin-top: .6rem; max-width: 560px; }
+#cmpYears details.card > summary { list-style: revert; }

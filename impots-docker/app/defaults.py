@@ -44,7 +44,16 @@ BASE_2025 = {
     "recouvrement_min": 61,
     "pas_grille_metropole": _GRILLE_2025,
     "pas_grille_date": "2025-05-01",
+    # Hausse annuelle supposée du barème pour les années dont la loi de finances
+    # n'est pas encore connue (réglable par chaque compte).
+    "indexation_provisoire_pct": 0.0,
 }
+
+# Année de revenus du barème embarqué ci-dessus
+BAREME_YEAR = 2025
+# Paramètres revalorisés chaque année avec le barème
+INDEXED = ("decote_constante_celib", "decote_constante_couple", "plafond_qf_demi_part",
+           "abat10_min", "abat10_max")
 
 DEFAULTS = {
     2025: dict(BASE_2025),
@@ -76,4 +85,5 @@ LABELS = {
     "recouvrement_min": "Seuil de mise en recouvrement (€)",
     "pas_grille_metropole": "Grille du taux neutre PAS (métropole)",
     "pas_grille_date": "Grille PAS applicable depuis",
+    "indexation_provisoire_pct": "Indexation estimée du barème provisoire (%/an)",
 }

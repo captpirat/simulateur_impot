@@ -74,6 +74,31 @@
 <main>
 <!-- SIMULATEUR -->
 <section id="tab-sim" class="tab active">
+  <div class="card yearswitch">
+    <div class="seg" role="tablist" aria-label="Année simulée">
+      <button type="button" data-yr="cur"><b class="ycur"></b><small>année en cours</small></button>
+      <button type="button" data-yr="next"><b class="ynext"></b><small>anticipation</small></button>
+    </div>
+    <div class="yearside">
+      <div id="provBox" class="provbox" hidden>
+        <span>Barème <b class="yr"></b> pas encore voté : je pars du dernier barème connu</span>
+        <label>+ indexation estimée <input id="indexPct" type="number" step="0.1" min="-5" max="10"> %/an</label>
+      </div>
+      <details id="prepBox"><summary>↪ Préparer <b class="ynext"></b> à partir de <b class="ycur"></b></summary>
+        <form id="prepForm" class="form compact">
+          <div class="inline">
+            <label>Évolution des salaires (%) <input name="salaires_pct" type="number" step="0.1" value="0"></label>
+            <label>Évolution des loyers (%) <input name="loyers_pct" type="number" step="0.1" value="0"></label>
+          </div>
+          <label class="check"><input name="copier_travaux" type="checkbox"> Reprendre aussi les travaux de l'année</label>
+          <p class="muted">Situation familiale, revenus, loyers et charges des biens sont recopiés. Le déficit foncier non utilisé est reporté. Les intérêts viennent de ton tableau d'amortissement, et la taxe foncière est estimée.</p>
+          <button class="primary" type="submit">Préparer la simulation</button>
+          <div class="msg"></div>
+        </form>
+      </details>
+    </div>
+  </div>
+  <div id="cmpYears"></div>
   <div class="grid2">
     <form id="simForm" class="card form">
       <h2>1. Situation familiale</h2>
@@ -197,6 +222,8 @@
     <p>Une valeur n'est retenue que si elle passe des contrôles de cohérence. Tant que la loi de finances de l'année n'est pas publiée, le barème de l'année précédente est utilisé et signalé « provisoire ». Tu peux toujours forcer une valeur dans l'onglet Paramètres.</p>
     <h3>Suivi des prélèvements</h3>
     <p>Enregistre ta situation de l'année dans le simulateur, puis saisis ou importe tes prélèvements (fiches de paie PDF, CSV, ou saisie manuelle à partir de l'espace « Gérer mon prélèvement à la source » sur impots.gouv.fr). L'outil projette le total prélevé à fin décembre et estime le solde de septembre N+1 (à payer ou remboursé), ainsi que le taux qu'il faudrait appliquer sur les mois restants pour finir à zéro.</p>
+    <h3>Année en cours et anticipation</h3>
+    <p>En haut du simulateur, bascule entre l'année en cours et l'année suivante. « Préparer N+1 » recopie ta situation avec les hausses de salaire et de loyers de ton choix. Tant que le barème n'est pas voté, il est marqué « provisoire » et tu peux lui appliquer une indexation estimée.</p>
     <h3>Immobilier et budget</h3>
     <p>Dans l'onglet 🏠 Immobilier, ajoute ton bien, importe le tableau d'amortissement de ta banque (Excel, CSV ou PDF) et détaille tes charges : les intérêts de l'année sont calculés automatiquement. Coche ensuite « Utiliser mes biens » dans le simulateur. L'onglet 🗓️ Budget mensuel regroupe retenues, acomptes, taxe foncière et prêts, mois par mois.</p>
     <h3>Comptes</h3>
