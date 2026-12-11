@@ -170,3 +170,11 @@ def test_deficits_anterieurs():
     r = engine.calculer({"situation": "seul", "salaire1": 30000, "foncier_regime": "reel",
                          "loyers": 10000, "charges": 4000, "deficits_anterieurs": 2500}, P)
     assert r["foncier"] == 3500 and round(r["ps_foncier"], 2) == round(0.172 * 3500, 2)
+
+
+def test_tmi_avec_plafonnement_du_quotient_familial():
+    # couple + 2 enfants, 73 208 € : quotient plafonné -> chaque euro de plus est taxé à 30 %, pas 11 %
+    r = engine.calculer({"situation": "couple", "enfants": 2, "autres": 73208}, P)
+    r2 = engine.calculer({"situation": "couple", "enfants": 2, "autres": 74208}, P)
+    assert r["plafonnement_actif"] and r["tmi"] == 0.30
+    assert round(r2["impot_brut"] - r["impot_brut"]) == 300

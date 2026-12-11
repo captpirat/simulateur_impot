@@ -152,7 +152,9 @@ def calculer(inp: dict, p: dict) -> dict:
         "non_recouvre": non_recouvre, "impot_du": impot_du, "credits": credits,
         "impot_final": impot_final,
         "ps_foncier": ps_f, "ps_lmnp": ps_m, "ps_total": ps, "total": impot_du + ps,
-        "tmi": tmi(qf, p["bareme"]),
+        # Quand le quotient familial est plafonné, l'impôt se calcule sur les parts de base :
+        # c'est alors leur tranche qui donne le vrai taux marginal.
+        "tmi": tmi(rni / p_base if plafonnement_actif else qf, p["bareme"]),
         "taux_moyen": impot_net / rni if rni else 0.0,
         "taux_global": (impot_du + ps) / rni if rni else 0.0,
         "reste_annuel": rni - (impot_du + ps), "reste_mensuel": (rni - (impot_du + ps)) / 12,
