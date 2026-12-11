@@ -178,3 +178,42 @@ def test_tmi_avec_plafonnement_du_quotient_familial():
     r2 = engine.calculer({"situation": "couple", "enfants": 2, "autres": 74208}, P)
     assert r["plafonnement_actif"] and r["tmi"] == 0.30
     assert round(r2["impot_brut"] - r["impot_brut"]) == 300
+
+
+def test_per_deduit_du_revenu_global():
+    base = {"situation": "couple", "salaire1": 50000, "salaire2": 40000}
+    r0 = engine.calculer(base, P)
+    r1 = engine.calculer({**base, "per1": 3000}, P)
+    assert r1["rni"] == r0["rni"] - 3000 and r1["deduction_per"] == 3000
+    assert round(r0["impot_net"] - r1["impot_net"]) == 900  # TMI 30 %
+
+
+def test_frais_reels_si_superieurs_a_l_abattement():
+    r = engine.calculer({"situation": "seul", "salaire1": 30000, "frais_reels1": 4500}, P)
+    assert r["frais_reels_1"] and r["abattement1"] == 4500
+    r = engine.calculer({"situation": "seul", "salaire1": 30000, "frais_reels1": 2000}, P)
+    assert not r["frais_reels_1"] and r["abattement1"] == 3000
+
+
+def test_dons_reduction_plafonnee_et_non_remboursable():
+    base = {"situation": "seul", "salaire1": 40000}
+    r = engine.calculer({**base, "dons": 1000, "dons_aide": 2500}, P)
+    # 2 000 € à 75 % + (1 000 + 500 d'excédent) à 66 %
+    assert round(r["reduction_dons"]) == 1500 + 990
+    petit = engine.calculer({"situation": "seul", "salaire1": 20000, "dons": 5000}, P)
+    assert petit["impot_final"] >= 0 and petit["reduction_dons_perdue"] > 0
+
+
+def test_credits_emploi_domicile_et_garde():
+    r = engine.calculer({"situation": "couple", "enfants": 2, "enfants_moins_6": 1, "salaire1": 30000,
+                         "emploi_domicile": 20000, "garde_enfants": 5000}, P)
+    assert r["credit_emploi"] == 0.5 * 15000      # 12 000 + 2 × 1 500 = 15 000 (plafond max)
+    assert r["credit_garde"] == 0.5 * 3500        # 1 enfant de moins de 6 ans
+    assert r["impot_final"] == r["impot_du"] - r["credits"]
+
+
+def test_csg_deductible():
+    r = engine.calculer({"situation": "seul", "salaire1": 30000, "loyers": 10000}, P)  # micro : 7 000
+    assert round(r["csg_deductible_n1"], 2) == round(0.068 * 7000, 2)
+    r2 = engine.calculer({"situation": "seul", "salaire1": 30000, "loyers": 10000, "csg_deductible": 476}, P)
+    assert r2["rni"] == r["rni"] - 476

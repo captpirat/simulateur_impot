@@ -368,3 +368,40 @@ def test_years_and_prepare_next_year(env):
 def db_insert_user(email):
     from app import db
     return db.execute("INSERT INTO users(email,name) VALUES(?,?)", (email, email))
+
+
+# ---------------------------------------------------------------- optimisation
+def test_optimisation_per_apply_and_isolation(env):
+    smtp, _ = env
+    from datetime import date
+    y = date.today().year
+    with client() as c:
+        setup_admin(c)
+        c.put(f"/api/profile/{y - 1}", headers=H, json={"situation": "couple", "salaire1": 60000, "salaire2": 30000})
+        c.put(f"/api/profile/{y}", headers=H, json={"situation": "couple", "enfants": 2, "salaire1": 62000,
+                                                     "salaire2": 31000, "foncier_regime": "micro", "loyers": 12000})
+        o = c.post(f"/api/optim/{y}", headers=H, json={}).json()
+        # plafond estimé sur les salaires N-1 : 10 % de (60 000 - 6 000) = 5 400
+        assert o["per"]["plafonds"]["1"] == 5400 and o["per"]["source_revenus"] == "année précédente"
+        assert o["per"]["estimations"]["2"]["plafond"] == round(0.1 * 47100)  # minimum 10 % du PASS
+        o2 = c.post(f"/api/optim/{y}", headers=H, json={"levers": {"per1": 5000, "dons": 200},
+                                                        "opts": {"per_plafond1": 9000}}).json()
+        per = next(x for x in o2["detail"] if x["key"] == "per")
+        assert per["gain"] > 0 and o2["per"]["plafonds"]["1"] == 9000 and o2["gain_total"] >= per["gain"]
+        assert c.post(f"/api/optim/{y}", headers=H, json={"levers": {"per1": 20000}}).json()["alertes"]
+        # appliquer -> le profil garde les leviers, et un enregistrement du simulateur ne les efface pas
+        c.post(f"/api/optim/{y}/apply", headers=H, json={"levers": {"per1": 5000, "dons": 200},
+                                                         "opts": {"per_plafond1": 9000, "mutualisation": True}})
+        c.put(f"/api/profile/{y}", headers=H, json={"salaire1": 63000})
+        p = c.get(f"/api/profile/{y}").json()
+        assert p["per1"] == 5000 and p["dons"] == 200 and p["per_plafond1"] == 9000 and p["salaire1"] == 63000
+        sim = c.post(f"/api/simulate/{y}", headers=H, json=p).json()
+        assert sim["deduction_per"] == 5000 and sim["reduction_dons"] > 0
+        # préparer N+1 reporte la CSG déductible (6,8 % des revenus fonciers nets : 12 000 × 70 %)
+        c.post(f"/api/prepare/{y + 1}", headers=H, json={"source": y})
+        assert c.get(f"/api/profile/{y + 1}").json()["csg_deductible"] == round(0.068 * 8400)
+        # isolation
+        lea, _ = accept(invite(c, "lea@famille.test", "Léa", smtp))
+        assert lea.get(f"/api/profile/{y}").json()["per1"] == 0
+        lea.post(f"/api/optim/{y}/apply", headers=H, json={"levers": {"per1": 1}})
+        assert c.get(f"/api/profile/{y}").json()["per1"] == 5000

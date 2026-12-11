@@ -49,6 +49,17 @@ OPENFISCA_MAP = {
     "micro_foncier_taux": (IR + "calcul_revenus_imposables/rpns/micro/microfoncier/taux.yaml", False),
     "deficit_foncier_plafond": (IR + "calcul_revenus_imposables/foncier_deduc/plafond.yaml", False),
     "recouvrement_min": (IR + "calcul_impot_revenu/recouvrement/min_avant_credits_impots.yaml", False),
+    "pass_annuel": ("prelevements_sociaux/pss/plafond_securite_sociale_annuel.yaml", False),
+    "dons_taux": (IR + "calcul_reductions_impots/dons/taux_reduction.yaml", False),
+    "dons_plafond_rni": (IR + "calcul_reductions_impots/dons/plafond_dons.yaml", False),
+    "dons_aide_taux": (IR + "calcul_reductions_impots/dons/dons_coluche/taux.yaml", False),
+    "dons_aide_plafond": (IR + "calcul_reductions_impots/dons/dons_coluche/plafond.yaml", False),
+    "emploi_domicile_taux": (IR + "credits_impots/emploi_salarie_domicile/taux.yaml", False),
+    "emploi_domicile_plafond": (IR + "credits_impots/emploi_salarie_domicile/plafond.yaml", False),
+    "emploi_domicile_majoration": (IR + "credits_impots/emploi_salarie_domicile/increment_plafond.yaml", False),
+    "emploi_domicile_plafond_max": (IR + "credits_impots/emploi_salarie_domicile/plafond_maximum.yaml", False),
+    "garde_taux": (IR + "credits_impots/gardenf/taux.yaml", False),
+    "garde_plafond": (IR + "credits_impots/gardenf/plafond.yaml", False),
 }
 
 

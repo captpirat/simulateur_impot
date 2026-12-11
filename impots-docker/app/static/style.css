@@ -123,3 +123,9 @@ h3:first-child { margin-top: 0; }
 #prepBox summary { color: var(--accent); }
 #prepForm { margin-top: .6rem; max-width: 560px; }
 #cmpYears details.card > summary { list-style: revert; }
+
+details.more { margin: .2rem 0 .7rem; } details.more summary { cursor: pointer; color: var(--accent); margin-bottom: .5rem; }
+#optTable input { max-width: 9rem; } #optTable td { vertical-align: middle; }
+#optTable .hint { color: var(--muted); font-size: .8rem; }
+.seglist { list-style: none; padding: 0; margin: .6rem 0 0; } .seglist li { padding: .25rem 0; }
+.seglist b { font-variant-numeric: tabular-nums; }

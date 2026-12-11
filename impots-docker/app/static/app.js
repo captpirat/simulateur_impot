@@ -17,7 +17,8 @@ async function api(path, opts = {}) {
 const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 const state = { year: null, profile: null, scenarios: [] };
-const FIELDS = ["situation", "enfants", "salaire1", "salaire2", "autres", "foncier_auto", "foncier_regime", "loyers", "charges", "interets", "deficits_anterieurs", "renov", "meuble_recettes", "meuble_type", "credits", "avance_credits"];
+const FIELDS = ["situation", "enfants", "salaire1", "salaire2", "autres", "foncier_auto", "foncier_regime", "loyers", "charges", "interets", "deficits_anterieurs", "renov", "meuble_recettes", "meuble_type", "credits", "avance_credits",
+  "per1", "per2", "frais_reels1", "frais_reels2", "csg_deductible", "dons", "dons_aide", "emploi_domicile", "garde_enfants", "enfants_moins_6"];
 
 // ------------------------------------------------------------ onglets
 $$(".tabs button").forEach(b => b.addEventListener("click", () => {
@@ -31,6 +32,7 @@ function refreshTab(t) {
   if (t === "adm") loadAdmin();
   if (t === "immo" && state.year) loadImmo();
   if (t === "bud" && state.year) loadBudget();
+  if (t === "opt" && state.year) loadOptim();
   if (!state.year) return;
   if (t === "pas") loadPas();
   if (t === "par") loadParams();
@@ -117,7 +119,12 @@ function renderSim(r) {
       ${line("Impôt brut après plafonnement" + (r.plafonnement_actif ? " ⚠️ plafonné" : ""), eur(r.impot_brut, 2), "total")}
       ${line(`Décote (seuil ${eur(r.seuil_decote)})`, "− " + eur(r.decote, 2))}
       ${line("Impôt sur le revenu net", eur(r.impot_net), "total")}
-      ${r.credits ? line("Réductions / crédits d'impôt", "− " + eur(r.credits)) : ""}
+      ${r.deduction_per ? line("dont déduction PER (revenu global)", eur(r.deduction_per), "sub") : ""}
+      ${r.reduction_dons ? line("Réduction pour dons", "− " + eur(r.reduction_dons)) : ""}
+      ${r.credit_emploi ? line("Crédit emploi à domicile", "− " + eur(r.credit_emploi)) : ""}
+      ${r.credit_garde ? line("Crédit garde d'enfants", "− " + eur(r.credit_garde)) : ""}
+      ${r.autres_credits ? line("Autres réductions / crédits", "− " + eur(r.autres_credits)) : ""}
+      ${r.credits ? line("Impôt après réductions et crédits", eur(r.impot_final), "total") : ""}
       ${line("PS foncier / LMNP", eur(r.ps_foncier) + " / " + eur(r.ps_lmnp), "sub")}
       ${line("Total IR + prélèvements sociaux", eur(r.total), "total")}
       ${line("Taux global (IR + PS) / RNI", pct(r.taux_global))}

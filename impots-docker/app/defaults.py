@@ -47,6 +47,18 @@ BASE_2025 = {
     # Hausse annuelle supposée du barème pour les années dont la loi de finances
     # n'est pas encore connue (réglable par chaque compte).
     "indexation_provisoire_pct": 0.0,
+    # Plafond annuel de la Sécurité sociale (sert au plafond PER de l'année suivante)
+    "pass_annuel": 47100,
+    # Réductions et crédits d'impôt
+    "dons_taux": 0.66, "dons_plafond_rni": 0.20,
+    "dons_aide_taux": 0.75, "dons_aide_plafond": 2000,
+    "emploi_domicile_taux": 0.50, "emploi_domicile_plafond": 12000,
+    "emploi_domicile_majoration": 1500, "emploi_domicile_plafond_max": 15000,
+    "garde_taux": 0.50, "garde_plafond": 3500,
+    # PER : 10 % des revenus d'activité N-1, entre 10 % et 80 % du PASS N-1
+    "per_taux": 0.10, "per_min_pass": 0.10, "per_max_pass": 0.80,
+    # Part de la CSG sur les revenus du patrimoine déductible l'année suivante
+    "csg_deductible_taux": 0.068,
 }
 
 # Année de revenus du barème embarqué ci-dessus
@@ -55,12 +67,15 @@ BAREME_YEAR = 2025
 INDEXED = ("decote_constante_celib", "decote_constante_couple", "plafond_qf_demi_part",
            "abat10_min", "abat10_max")
 
+PASS = {2024: 46368, 2025: 47100, 2026: 48060}
+
 DEFAULTS = {
+    2024: {**BASE_2025, "pass_annuel": PASS[2024]},
     2025: dict(BASE_2025),
     # Revenus 2026 : barème de la LF 2027 pas encore connu -> valeurs 2025
     # (provisoires), grille PAS 2026 connue (applicable depuis le 01/05/2026).
     2026: {**BASE_2025, "pas_grille_metropole": _GRILLE_2026,
-           "pas_grille_date": "2026-05-01"},
+           "pas_grille_date": "2026-05-01", "pass_annuel": PASS[2026]},
 }
 
 LABELS = {
@@ -86,4 +101,19 @@ LABELS = {
     "pas_grille_metropole": "Grille du taux neutre PAS (métropole)",
     "pas_grille_date": "Grille PAS applicable depuis",
     "indexation_provisoire_pct": "Indexation estimée du barème provisoire (%/an)",
+    "pass_annuel": "Plafond annuel de la Sécurité sociale (PASS)",
+    "dons_taux": "Dons – taux de réduction",
+    "dons_plafond_rni": "Dons – limite en part du revenu imposable",
+    "dons_aide_taux": "Dons aide aux personnes en difficulté – taux",
+    "dons_aide_plafond": "Dons aide aux personnes en difficulté – plafond (€)",
+    "emploi_domicile_taux": "Emploi à domicile – taux du crédit",
+    "emploi_domicile_plafond": "Emploi à domicile – plafond de dépenses (€)",
+    "emploi_domicile_majoration": "Emploi à domicile – majoration par enfant (€)",
+    "emploi_domicile_plafond_max": "Emploi à domicile – plafond maximal (€)",
+    "garde_taux": "Garde d'enfants < 6 ans – taux du crédit",
+    "garde_plafond": "Garde d'enfants < 6 ans – plafond par enfant (€)",
+    "per_taux": "PER – plafond en part des revenus d'activité",
+    "per_min_pass": "PER – plafond minimum (part du PASS)",
+    "per_max_pass": "PER – plafond maximum (part du PASS)",
+    "csg_deductible_taux": "CSG déductible sur revenus du patrimoine",
 }

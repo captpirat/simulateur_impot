@@ -61,6 +61,13 @@ def calculer(inp: dict, p: dict) -> dict:
 
     # Salaires après abattement 10 %
     ab1, ab2 = abattement_10(s1, p), abattement_10(s2, p)
+    # [+] Frais réels : retenus à la place de l'abattement de 10 % s'ils sont plus élevés
+    fr1, fr2 = _f(inp.get("frais_reels1")), _f(inp.get("frais_reels2"))
+    frais_reels_1, frais_reels_2 = fr1 > ab1 and s1 > 0, fr2 > ab2 and s2 > 0
+    if frais_reels_1:
+        ab1 = min(fr1, s1)
+    if frais_reels_2:
+        ab2 = min(fr2, s2)
     rni_sal = (s1 - ab1) + (s2 - ab2) + autres
 
     # Foncier (location nue)
@@ -98,7 +105,12 @@ def calculer(inp: dict, p: dict) -> dict:
         if meuble > p["lmnp_tourisme_nc_plafond"]:
             alertes.append("[+] Recettes meublé de tourisme non classé > seuil micro-BIC.")
 
-    rni = rni_sal + foncier + bic
+    revenu_global = rni_sal + foncier + bic
+    # [+] Charges déductibles du revenu global : PER (6NS/6NT), CSG déductible (6DE)
+    per = _f(inp.get("per1")) + _f(inp.get("per2"))
+    csg_ded = _f(inp.get("csg_deductible"))
+    deductions = min(per + csg_ded, max(0.0, revenu_global))
+    rni = max(0.0, revenu_global - deductions)
     qf = rni / n_parts
     imp_1part, detail = impot_bareme(qf, p["bareme"])
     brut_qf = imp_1part * n_parts
@@ -125,7 +137,21 @@ def calculer(inp: dict, p: dict) -> dict:
     if non_recouvre:
         alertes.append(f"[+] Impôt < {p.get('recouvrement_min', 61)} € : non mis en recouvrement.")
 
-    credits = _f(inp.get("credits"))
+    # [+] Réductions d'impôt (dons) : ne peuvent pas rendre l'impôt négatif
+    dons_aide = _f(inp.get("dons_aide"))
+    base_aide = min(dons_aide, p.get("dons_aide_plafond", 2000))
+    base_dons = min(_f(inp.get("dons")) + (dons_aide - base_aide), p.get("dons_plafond_rni", 0.2) * rni)
+    reduction_dons_brute = base_aide * p.get("dons_aide_taux", 0.75) + base_dons * p.get("dons_taux", 0.66)
+    reduction_dons = min(reduction_dons_brute, impot_du)
+    # [+] Crédits d'impôt (remboursables)
+    nb_enfants = max(0, int(_f(inp.get("enfants"))))
+    plaf_emploi = min(p.get("emploi_domicile_plafond", 12000) + p.get("emploi_domicile_majoration", 1500) * nb_enfants,
+                      p.get("emploi_domicile_plafond_max", 15000))
+    credit_emploi = p.get("emploi_domicile_taux", 0.5) * min(_f(inp.get("emploi_domicile")), plaf_emploi)
+    nb_moins_6 = min(max(0, int(_f(inp.get("enfants_moins_6")))), nb_enfants)  # enfants à charge de moins de 6 ans
+    credit_garde = p.get("garde_taux", 0.5) * min(_f(inp.get("garde_enfants")), p.get("garde_plafond", 3500) * nb_moins_6)
+    autres_credits = _f(inp.get("credits"))
+    credits = reduction_dons + credit_emploi + credit_garde + autres_credits
     impot_final = impot_du - credits  # [+] négatif = remboursement
 
     # Prélèvements sociaux
@@ -150,6 +176,12 @@ def calculer(inp: dict, p: dict) -> dict:
         "plafonnement_actif": plafonnement_actif, "impot_brut": brut,
         "seuil_decote": seuil_decote, "decote": decote, "impot_net": impot_net,
         "non_recouvre": non_recouvre, "impot_du": impot_du, "credits": credits,
+        "revenu_global": revenu_global, "deduction_per": min(per, deductions), "deduction_csg": deductions - min(per, deductions),
+        "frais_reels_1": frais_reels_1, "frais_reels_2": frais_reels_2,
+        "reduction_dons": reduction_dons, "reduction_dons_perdue": reduction_dons_brute - reduction_dons,
+        "credit_emploi": credit_emploi, "credit_garde": credit_garde, "autres_credits": autres_credits,
+        # [+] CSG déductible l'année suivante (case 6DE) sur les revenus du patrimoine de l'année
+        "csg_deductible_n1": p.get("csg_deductible_taux", 0.068) * (max(0.0, foncier_avant - deficit_ant_impute) + max(0.0, bic)),
         "impot_final": impot_final,
         "ps_foncier": ps_f, "ps_lmnp": ps_m, "ps_total": ps, "total": impot_du + ps,
         # Quand le quotient familial est plafonné, l'impôt se calcule sur les parts de base :

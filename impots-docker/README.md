@@ -116,6 +116,7 @@ Pour restaurer une sauvegarde : `docker compose down`, puis copie
 | Comparateur | 5 scénarios côte à côte, avec l'écart par rapport au premier. |
 | Immobilier | Biens en location nue : tableau d'amortissement, charges détaillées, taxe foncière, micro ou réel, trésorerie. |
 | Budget mensuel | Calendrier consolidé : retenues, acomptes fonciers, taxe foncière, prêts. |
+| Optimisation | PER (plafonds, paliers, effort réel), dons, emploi à domicile, garde, frais réels, travaux. |
 | Suivi prélèvements | Ce qui a été prélevé, la projection au 31/12, le solde estimé de septembre N+1 et le taux qui solderait l'année. |
 | Paramètres | Toutes les valeurs, avec leur source et leur date ; ajustement manuel possible ; bouton « Mettre à jour » ; journal. |
 
@@ -166,6 +167,29 @@ mensuel.
   familial, l'abattement de 10 % et la grille du taux neutre. Ce réglage est
   propre à ton compte. Les vraies valeurs remplacent l'estimation dès
   qu'OpenFisca les publie.
+
+### Optimisation fiscale
+
+L'onglet 💡 Optimisation part de ta situation enregistrée.
+
+- **PER** : plafond de déduction de chaque déclarant, estimé à 10 % des
+  revenus d'activité de l'année précédente (après abattement), entre 10 % et
+  80 % du PASS de l'année précédente. Tu peux aussi saisir le « plafond
+  épargne retraite » de ton avis d'impôt, qui inclut les 3 années non
+  utilisées. Mutualisation des plafonds du couple (case 6QR) possible.
+  L'onglet affiche une courbe de l'économie selon le versement, les paliers
+  (par exemple 30 % puis 11 % par euro), un bouton « jusqu'au changement de
+  tranche » et l'effort réel après impôt.
+- **Autres leviers**, avec leur gain : dons (66 %, et 75 % pour l'aide aux
+  personnes en difficulté), emploi à domicile (crédit de 50 %), garde
+  d'enfants de moins de 6 ans, frais réels au lieu de l'abattement de 10 %,
+  travaux déductibles (gain prélèvements sociaux compris).
+- « Appliquer à ma simulation » reporte ces montants dans le simulateur, le
+  suivi et le budget.
+
+Le moteur calcule aussi la **CSG déductible** (6,8 % des revenus du patrimoine,
+case 6DE l'année suivante), reprise automatiquement par « Préparer N+1 ». Les
+taux et plafonds (PASS, dons, crédits) sont mis à jour via OpenFisca.
 
 ### Budget mensuel
 
@@ -231,5 +255,6 @@ tentatives et reprise des données de la version sans comptes.
 
 Outil personnel, pas un conseil fiscal. Ne sont pas modélisés : demi-part
 parent isolé ou invalidité, LMNP au réel, revenus du capital (PFU),
-CEHR/CDHR, détail des réductions et crédits. Le simulateur officiel
+CEHR/CDHR, report des dons excédentaires, versements de l'employeur qui
+réduisent le plafond PER, autres réductions (Pinel, investissement PME…). Le simulateur officiel
 d'impots.gouv.fr fait foi.

@@ -10,7 +10,7 @@ from fastapi import Body, Depends, FastAPI, File, HTTPException, Request, Upload
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, db, engine, immo, mailer, params, pas, updater
+from . import auth, db, engine, immo, mailer, optim, params, pas, updater
 from .defaults import LABELS
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -32,6 +32,11 @@ DEFAULT_PROFILE = {
     "foncier_regime": "micro", "loyers": 0, "charges": 0, "renov": False,
     "meuble_recettes": 0, "meuble_type": "longue", "credits": 0, "avance_credits": 0,
     "foncier_auto": False, "interets": 0, "deficits_anterieurs": 0,
+    # déductions, réductions et crédits détaillés
+    "per1": 0, "per2": 0, "csg_deductible": 0, "frais_reels1": 0, "frais_reels2": 0,
+    "dons": 0, "dons_aide": 0, "emploi_domicile": 0, "garde_enfants": 0, "enfants_moins_6": 0,
+    # réglages de l'optimisation PER (plafonds de l'avis d'impôt, 0 = estimation)
+    "per_plafond1": 0, "per_plafond2": 0, "per_mutualisation": False,
 }
 User = Depends(auth.require_user)
 Admin = Depends(auth.require_admin)
@@ -333,8 +338,9 @@ def get_profile(year: int, u=User):
 
 @app.put("/api/profile/{year}")
 def put_profile(year: int, body: dict = Body(...), u=User):
+    # fusion avec l'existant : un champ absent du formulaire n'est pas remis à zéro
     db.execute("INSERT OR REPLACE INTO profiles(user_id,year,data) VALUES(?,?,?)",
-               (u["id"], year, json.dumps({**DEFAULT_PROFILE, **_clean(body)})))
+               (u["id"], year, json.dumps({**_profile(year, u["id"]), **_clean(body)})))
     return _profile(year, u["id"])
 
 
@@ -448,10 +454,14 @@ def prepare_year(year: int, body: dict = Body(...), u=User):
     new["deficits_anterieurs"] = round(sim["deficit_reporte"] + max(
         0.0, immo._f(prof.get("deficits_anterieurs")) - sim["deficit_anterieur_impute"]))
     new["avance_credits"] = 0
+    # CSG déductible l'année suivante sur les revenus du patrimoine de l'année source (case 6DE)
+    new["csg_deductible"] = round(sim["csg_deductible_n1"])
     db.execute("INSERT OR REPLACE INTO profiles(user_id,year,data) VALUES(?,?,?)", (uid, year, json.dumps(new)))
     def _pc(x):
         return f"{(x - 1) * 100:+.1f} %".replace(".", ",").replace(",0 %", " %")
     done.append(f"situation {src} recopiée (salaires {_pc(sal)}, loyers {_pc(loy)})")
+    if new["csg_deductible"]:
+        done.append(f"{new['csg_deductible']:.0f} € de CSG déductible reportés (case 6DE)")
     if new["deficits_anterieurs"]:
         done.append(f"{new['deficits_anterieurs']:.0f} € de déficit foncier reporté")
     # 2. biens : loyers et charges récurrentes
@@ -481,6 +491,41 @@ def compare_years(y1: int, y2: int, u=User):
                        "indexation": p.get("indexation_provisoire_pct", 0),
                        "saved": bool(db.rows("SELECT 1 FROM profiles WHERE user_id=? AND year=?", (u["id"], y)))}
     return out
+
+
+# =========================================================== optimisation
+@app.post("/api/optim/{year}")
+def optim_run(year: int, body: dict = Body(...), u=User):
+    uid = u["id"]
+    p, _ = params.resolve(year, uid)
+    p_prec, _ = params.resolve(year - 1, uid)
+    prof = _effective(_profile(year, uid), year, uid)
+    has_prec = bool(db.rows("SELECT 1 FROM profiles WHERE user_id=? AND year=?", (uid, year - 1)))
+    prof_prec = _profile(year - 1, uid) if has_prec else None
+    levers = {k: prof.get(k, 0) for k in optim.LEVERS if k != "travaux_supp"}
+    levers.update({k: v for k, v in (body.get("levers") or {}).items() if k in optim.LEVERS})
+    opts = {"per_plafond1": prof.get("per_plafond1"), "per_plafond2": prof.get("per_plafond2"),
+            "mutualisation": prof.get("per_mutualisation"), **(body.get("opts") or {})}
+    out = optim.analyse(prof, p, p_prec, prof_prec, levers, opts)
+    out["levers"] = levers
+    out["opts"] = opts
+    out["forfait_10"] = {"1": engine.abattement_10(immo._f(prof.get("salaire1")), p),
+                         "2": engine.abattement_10(immo._f(prof.get("salaire2")), p)}
+    out["saved"] = bool(db.rows("SELECT 1 FROM profiles WHERE user_id=? AND year=?", (uid, year)))
+    out["profil"] = {k: prof.get(k) for k in ("situation", "enfants", "salaire1", "salaire2", "foncier_regime", "loyers")}
+    return out
+
+
+@app.post("/api/optim/{year}/apply")
+def optim_apply(year: int, body: dict = Body(...), u=User):
+    prof = _profile(year, u["id"])
+    lev = {k: immo._f(v) for k, v in (body.get("levers") or {}).items() if k in optim.LEVERS and k != "travaux_supp"}
+    opts = body.get("opts") or {}
+    prof.update(lev)
+    prof.update({"per_plafond1": immo._f(opts.get("per_plafond1")), "per_plafond2": immo._f(opts.get("per_plafond2")),
+                 "per_mutualisation": bool(opts.get("mutualisation"))})
+    db.execute("INSERT OR REPLACE INTO profiles(user_id,year,data) VALUES(?,?,?)", (u["id"], year, json.dumps(prof)))
+    return _profile(year, u["id"])
 
 
 # =========================================================== immobilier

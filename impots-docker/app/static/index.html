@@ -65,6 +65,7 @@
   <button data-tab="pas">💶 Suivi prélèvements</button>
   <button data-tab="immo">🏠 Immobilier</button>
   <button data-tab="bud">🗓️ Budget mensuel</button>
+  <button data-tab="opt">💡 Optimisation</button>
   <button data-tab="par">⚙️ Paramètres</button>
   <button data-tab="doc">📖 Notice</button>
   <button data-tab="me">👤 Mon compte</button>
@@ -120,8 +121,20 @@
       <h2>4. Location meublée (LMNP, micro-BIC)</h2>
       <label>Recettes annuelles (€) <input name="meuble_recettes" type="number" step="100"></label>
       <label>Type <select name="meuble_type"><option value="longue">Longue durée / tourisme classé (abt. 50 %)</option><option value="tourisme_nc">Tourisme non classé (abt. 30 %)</option></select></label>
-      <h2>5. Réductions / crédits d'impôt <small>(optionnel)</small></h2>
-      <label>Réductions et crédits estimés (€) <input name="credits" type="number" step="10"></label>
+      <h2>5. Déductions, réductions et crédits <small>(optionnel · voir 💡 Optimisation)</small></h2>
+      <details class="more"><summary>Détailler</summary>
+        <div class="inline"><label>Versements PER – vous (€) <input name="per1" type="number" step="100"></label>
+        <label>Versements PER – conjoint (€) <input name="per2" type="number" step="100"></label></div>
+        <div class="inline"><label>Frais réels – vous (€) <input name="frais_reels1" type="number" step="100"></label>
+        <label>Frais réels – conjoint (€) <input name="frais_reels2" type="number" step="100"></label></div>
+        <label>CSG déductible de l'an dernier, case 6DE (€) <input name="csg_deductible" type="number" step="10"></label>
+        <div class="inline"><label>Dons, réduction 66 % (€) <input name="dons" type="number" step="10"></label>
+        <label>Dons aide aux personnes, 75 % (€) <input name="dons_aide" type="number" step="10"></label></div>
+        <label>Emploi à domicile, dépenses (€) <input name="emploi_domicile" type="number" step="100"></label>
+        <div class="inline"><label>Garde d'enfants hors domicile (€) <input name="garde_enfants" type="number" step="100"></label>
+        <label>dont enfants de moins de 6 ans <input name="enfants_moins_6" type="number" min="0" step="1"></label></div>
+      </details>
+      <label>Autres réductions et crédits (€) <input name="credits" type="number" step="10"></label>
       <label>Avance reçue en janvier (€) <input name="avance_credits" type="number" step="10"></label>
       <div class="actions">
         <button type="button" id="saveProfile" class="primary">💾 Enregistrer comme ma situation <span class="yr"></span></button>
@@ -226,6 +239,8 @@
     <p>En haut du simulateur, bascule entre l'année en cours et l'année suivante. « Préparer N+1 » recopie ta situation avec les hausses de salaire et de loyers de ton choix. Tant que le barème n'est pas voté, il est marqué « provisoire » et tu peux lui appliquer une indexation estimée.</p>
     <h3>Immobilier et budget</h3>
     <p>Dans l'onglet 🏠 Immobilier, ajoute ton bien, importe le tableau d'amortissement de ta banque (Excel, CSV ou PDF) et détaille tes charges : les intérêts de l'année sont calculés automatiquement. Coche ensuite « Utiliser mes biens » dans le simulateur. L'onglet 🗓️ Budget mensuel regroupe retenues, acomptes, taxe foncière et prêts, mois par mois.</p>
+    <h3>Optimisation</h3>
+    <p>L'onglet 💡 Optimisation estime ton plafond PER, montre jusqu'où un versement te fait économiser 30 % (ou 41 %) par euro, et chiffre les autres leviers : dons, emploi à domicile, garde d'enfants, frais réels, travaux. « Appliquer à ma simulation » les reporte partout.</p>
     <h3>Comptes</h3>
     <p>Chaque membre de la famille a son propre compte : sa situation, ses scénarios, ses prélèvements et ses ajustements de paramètres ne sont visibles que par lui. Seuls les paramètres fiscaux officiels sont communs.</p>
     <h3>Limites</h3>
@@ -254,6 +269,55 @@
       Taxe foncière : 10 prélèvements de janvier à octobre si elle est mensualisée, puis le solde.</p>
   </div>
   <div id="budBiens"></div>
+</section>
+
+<!-- OPTIMISATION -->
+<section id="tab-opt" class="tab">
+  <div id="optAlerts"></div>
+  <div id="optKpis" class="kpis"></div>
+  <div class="card">
+    <h2>Plan d'épargne retraite (PER) – revenus <span class="yr"></span></h2>
+    <div class="grid2b">
+      <form id="optPer" class="form compact">
+        <p class="muted">Les versements sont déduits de ton revenu imposable, dans la limite d'un plafond par personne.
+          Le plus fiable : le « plafond épargne retraite » indiqué sur ton dernier avis d'impôt, qui inclut les plafonds non utilisés des 3 années précédentes.</p>
+        <div class="inline">
+          <label>Plafond – vous (€) <input name="per_plafond1" type="number" step="10"></label>
+          <label data-couple>Plafond – conjoint (€) <input name="per_plafond2" type="number" step="10"></label>
+        </div>
+        <p class="muted" id="perEstim"></p>
+        <label class="check" data-couple><input name="mutualisation" type="checkbox"> Mutualiser nos plafonds (case 6QR)</label>
+        <div class="inline">
+          <label>Versement – vous (€) <input name="per1" type="number" step="100"></label>
+          <label data-couple>Versement – conjoint (€) <input name="per2" type="number" step="100"></label>
+        </div>
+        <div class="actions"><button type="button" id="perMax">Verser le maximum</button><button type="button" id="perSweet">Jusqu'au changement de tranche</button></div>
+      </form>
+      <div>
+        <div id="perChart"></div>
+        <div id="perSegments"></div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Autres leviers</h2>
+    <form id="optOther" class="form compact"><div class="scroll"><table class="data" id="optTable"></table></div></form>
+    <p class="muted">Chaque gain est calculé seul, par rapport à ta situation enregistrée. Ensemble, ils ne s'additionnent pas exactement : en baissant ton revenu, un levier peut te faire changer de tranche et réduire l'effet des autres. Le total en haut de page tient compte de tout.</p>
+    <div class="actions">
+      <button class="primary" id="optApply">✔ Appliquer à ma simulation <span class="yr"></span></button>
+      <button id="optReset">↺ Revenir à ma situation enregistrée</button>
+      <span class="muted" id="optMsg"></span>
+    </div>
+  </div>
+  <div class="card prose">
+    <h2>À savoir avant de verser sur un PER</h2>
+    <ul>
+      <li><b>L'argent est bloqué jusqu'à la retraite</b>, sauf achat de la résidence principale et accidents de la vie (invalidité, décès du conjoint, surendettement, fin de droits chômage…).</li>
+      <li><b>L'avantage est un décalage d'impôt</b> : à la sortie, la part des versements déduits est imposée au barème (en capital) ou comme une pension (en rente). L'intérêt est maximal si ta tranche à la retraite est plus basse qu'aujourd'hui.</li>
+      <li>Verser au-delà du changement de tranche rapporte moins : l'économie tombe par exemple de 30 % à 11 % par euro.</li>
+      <li>Le plafond non utilisé se reporte sur les 3 années suivantes. L'économie n'arrive qu'à l'été N+1 (solde de l'impôt), sauf si tu baisses ton taux de prélèvement.</li>
+    </ul>
+  </div>
 </section>
 
 <!-- MON COMPTE -->
@@ -305,5 +369,6 @@
 </div>
 <script src="app.js"></script>
 <script src="immo.js"></script>
+<script src="optim.js"></script>
 </body>
 </html>
